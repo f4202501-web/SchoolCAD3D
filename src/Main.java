@@ -1,306 +1,304 @@
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
+import javax.swing.border.*;
+import javax.swing.tree.*;
 import java.awt.*;
-import java.awt.event.*;
-import java.awt.geom.Path2D;
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.io.File;
 import java.util.*;
 import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
-        try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception ignored) {}
-        SwingUtilities.invokeLater(() -> new CadFrame().setVisible(true));
+        SwingUtilities.invokeLater(() -> new KompasMainFrame().setVisible(true));
     }
 }
 
-class Vec3 {
-    double x, y, z;
-    Vec3(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
-    Vec3 add(Vec3 b) { return new Vec3(x + b.x, y + b.y, z + b.z); }
-    Vec3 sub(Vec3 b) { return new Vec3(x - b.x, y - b.y, z - b.z); }
-    Vec3 cross(Vec3 b) { return new Vec3(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x); }
-    double dot(Vec3 b) { return x * b.x + y * b.y + z * b.z; }
-    Vec3 normalize() {
-        double len = Math.sqrt(x * x + y * y + z * z);
-        return len > 1e-5 ? new Vec3(x / len, y / len, z / len) : new Vec3(0, 1, 0);
-    }
-}
-
-class Face3D {
-    int[] idx;
-    Face3D(int... idx) { this.idx = idx; }
-}
-
-class CadObject {
-    String name;
-    String type;
-    Vec3 pos = new Vec3(0, 10, 0);
-    Vec3 size = new Vec3(20, 20, 20);
-    Vec3 rot = new Vec3(0, 0, 0);
-    Color color = new Color(56, 139, 253);
-
-    List<Vec3> verts = new ArrayList<>();
-    List<Face3D> faces = new ArrayList<>();
-
-    CadObject(String name, String type) {
-        this.name = name;
-        this.type = type;
-        buildMesh();
-    }
-
-    void buildMesh() {
-        verts.clear();
-        faces.clear();
-        switch (type) {
-            case "Куб" -> {
-                verts.addAll(List.of(
-                    new Vec3(-0.5,-0.5,-0.5), new Vec3(0.5,-0.5,-0.5), new Vec3(0.5,0.5,-0.5), new Vec3(-0.5,0.5,-0.5),
-                    new Vec3(-0.5,-0.5, 0.5), new Vec3(0.5,-0.5, 0.5), new Vec3(0.5,0.5, 0.5), new Vec3(-0.5,0.5, 0.5)
-                ));
-                faces.add(new Face3D(0, 3, 2, 1));
-                faces.add(new Face3D(4, 5, 6, 7));
-                faces.add(new Face3D(0, 1, 5, 4));
-                faces.add(new Face3D(2, 3, 7, 6));
-                faces.add(new Face3D(0, 4, 7, 3));
-                faces.add(new Face3D(1, 2, 6, 5));
-            }
-            case "Цилиндр" -> {
-                int segs = 20;
-                for (int i = 0; i < segs; i++) {
-                    double a = 2 * Math.PI * i / segs;
-                    double x = Math.cos(a) * 0.5, z = Math.sin(a) * 0.5;
-                    verts.add(new Vec3(x, -0.5, z));
-                    verts.add(new Vec3(x, 0.5, z));
-                }
-                int[] bot = new int[segs], top = new int[segs];
-                for (int i = 0; i < segs; i++) {
-                    int n = (i + 1) % segs;
-                    faces.add(new Face3D(i * 2, i * 2 + 1, n * 2 + 1, n * 2));
-                    bot[segs - 1 - i] = i * 2;
-                    top[i] = i * 2 + 1;
-                }
-                faces.add(new Face3D(bot));
-                faces.add(new Face3D(top));
-            }
-            case "Конус", "Пирамида" -> {
-                int segs = type.equals("Пирамида") ? 4 : 20;
-                verts.add(new Vec3(0, 0.5, 0));
-                int[] bot = new int[segs];
-                for (int i = 0; i < segs; i++) {
-                    double a = 2 * Math.PI * i / segs + (segs == 4 ? Math.PI / 4 : 0);
-                    verts.add(new Vec3(Math.cos(a) * 0.5, -0.5, Math.sin(a) * 0.5));
-                    bot[segs - 1 - i] = i + 1;
-                }
-                for (int i = 0; i < segs; i++) {
-                    int n = (i + 1) % segs;
-                    faces.add(new Face3D(0, n + 1, i + 1));
-                }
-                faces.add(new Face3D(bot));
-            }
-            case "Сфера" -> {
-                int rings = 10, sectors = 16;
-                for (int r = 0; r <= rings; r++) {
-                    double v = Math.PI * r / rings;
-                    double y = Math.cos(v) * 0.5;
-                    double rad = Math.sin(v) * 0.5;
-                    for (int s = 0; s < sectors; s++) {
-                        double u = 2 * Math.PI * s / sectors;
-                        verts.add(new Vec3(Math.cos(u) * rad, y, Math.sin(u) * rad));
-                    }
-                }
-                for (int r = 0; r < rings; r++) {
-                    for (int s = 0; s < sectors; s++) {
-                        int ns = (s + 1) % sectors;
-                        faces.add(new Face3D(r * sectors + s, r * sectors + ns, (r + 1) * sectors + ns, (r + 1) * sectors + s));
-                    }
-                }
-            }
-        }
-    }
-
-    Vec3 transform(Vec3 v) {
-        double px = v.x * size.x, py = v.y * size.y, pz = v.z * size.z;
-        double rx = Math.toRadians(rot.x), ry = Math.toRadians(rot.y), rz = Math.toRadians(rot.z);
-
-        double y1 = py * Math.cos(rx) - pz * Math.sin(rx);
-        double z1 = py * Math.sin(rx) + pz * Math.cos(rx);
-        py = y1; pz = z1;
-
-        double x2 = px * Math.cos(ry) + pz * Math.sin(ry);
-        double z2 = -px * Math.sin(ry) + pz * Math.cos(ry);
-        px = x2; pz = z2;
-
-        double x3 = px * Math.cos(rz) - py * Math.sin(rz);
-        double y3 = px * Math.sin(rz) + py * Math.cos(rz);
-
-        return new Vec3(x3 + pos.x, y3 + pos.y, pz + pos.z);
-    }
-}
-class CadFrame extends JFrame {
+class KompasMainFrame extends JFrame {
     private final List<CadObject> objects = new ArrayList<>();
     private CadObject selected = null;
-    private final DefaultListModel<String> listModel = new DefaultListModel<>();
-    private final JList<String> treeList = new JList<>(listModel);
 
+    private DefaultMutableTreeNode rootNode, bodiesNode;
+    private JTree tree;
     private JSpinner spPX, spPY, spPZ, spSX, spSY, spSZ, spRX, spRY, spRZ;
     private JButton btnColor;
-    private final ViewportPanel canvas = new ViewportPanel();
+    private JLabel statusLabel;
+    private KompasViewport canvas;
     private boolean updatingUI = false;
-
-    private double camYaw = 40, camPitch = 28, camZoom = 2.6;
-    private Point lastMouse;
     private int shapeCounter = 1;
 
-    CadFrame() {
-        setTitle("Школьный 3D-Конструктор (Мини-CAD на Java для уроков технологии)");
-        setSize(1150, 720);
+    private final Color KOMPAS_BG = new Color(240, 240, 240);
+    private final Color KOMPAS_BORDER = new Color(200, 200, 200);
+    private final Color KOMPAS_ACCENT = new Color(0, 120, 215);
+
+    KompasMainFrame() {
+        setTitle("КОМПАС-3D Учебная версия v2.0 — [Деталь.m3d]");
+        setSize(1200, 760);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setLayout(new BorderLayout());
 
-        add(buildLeftPanel(), BorderLayout.WEST);
-        add(canvas, BorderLayout.CENTER);
-        add(buildRightPanel(), BorderLayout.EAST);
+        canvas = new KompasViewport(objects, this::selectObj, this::deleteObj);
 
-        addShape("Куб");
+        JPanel topArea = new JPanel(new BorderLayout());
+        topArea.add(buildMenuBar(), BorderLayout.NORTH);
+        topArea.add(buildRibbon(), BorderLayout.CENTER);
+        add(topArea, BorderLayout.NORTH);
+
+        JSplitPane leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildTreePanel(), buildParamsPanel());
+        leftSplit.setDividerLocation(260);
+        leftSplit.setPreferredSize(new Dimension(290, 0));
+        leftSplit.setBorder(new MatteBorder(0, 0, 0, 1, KOMPAS_BORDER));
+        add(leftSplit, BorderLayout.WEST);
+
+        add(canvas, BorderLayout.CENTER);
+        add(buildStatusBar(), BorderLayout.SOUTH);
+
+        addQuickShape("Выдавливание", "Прямоугольник", false, 40, 15, 40);
     }
 
-    private JPanel buildLeftPanel() {
-        JPanel p = new JPanel();
-        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        p.setPreferredSize(new Dimension(220, 0));
-        p.setBackground(new Color(38, 43, 52));
-        p.setBorder(new EmptyBorder(10, 10, 10, 10));
+    private JMenuBar buildMenuBar() {
+        JMenuBar mb = new JMenuBar();
+        mb.setBackground(Color.WHITE);
+        mb.setBorder(new MatteBorder(0, 0, 1, 0, KOMPAS_BORDER));
 
-        addHeader(p, "1. ПРИМИТИВЫ");
-        for (String s : new String[]{"Куб", "Цилиндр", "Конус", "Пирамида", "Сфера"}) {
-            addBtn(p, "+ " + s, new Color(50, 56, 68), () -> addShape(s));
-        }
+        JMenu mFile = new JMenu("Файл");
+        mFile.add(menuItem("Создать деталь", () -> { objects.clear(); shapeCounter = 1; refreshTree(); selected = null; canvas.repaint(); }));
+        mFile.add(menuItem("Открыть проект (.scad)...", this::loadProject));
+        mFile.add(menuItem("Сохранить проект (.scad)...", this::saveProject));
+        mFile.addSeparator();
+        mFile.add(menuItem("Создать чертёж по ГОСТ...", () -> new DrawingDialog(this, objects).setVisible(true)));
+        mFile.add(menuItem("Экспорт в .STL (3D-принтер)...", this::exportSTL));
+        mFile.addSeparator();
+        mFile.add(menuItem("Выход", () -> System.exit(0)));
 
-        addHeader(p, "2. ВИДЫ (КОМПАС-3D)");
-        addBtn(p, "Изометрия (3D)", new Color(50, 56, 68), () -> { camYaw = 40; camPitch = 28; canvas.repaint(); });
-        addBtn(p, "Вид спереди", new Color(50, 56, 68), () -> { camYaw = 0; camPitch = 0; canvas.repaint(); });
-        addBtn(p, "Вид сверху", new Color(50, 56, 68), () -> { camYaw = 0; camPitch = 89.9; canvas.repaint(); });
-        addBtn(p, "Вид сбоку", new Color(50, 56, 68), () -> { camYaw = 90; camPitch = 0; canvas.repaint(); });
+        JMenu mOps = new JMenu("Операции");
+        mOps.add(menuItem("Эскиз -> Элемент выдавливания...", () -> openSketch(false)));
+        mOps.add(menuItem("Эскиз -> Вырезать выдавливанием (Отверстие)...", () -> openSketch(true)));
+        mOps.addSeparator();
+        mOps.add(menuItem("Добавить Конус", () -> addQuickShape("Вращение", "Конус", false, 24, 30, 24)));
+        mOps.add(menuItem("Добавить Пирамиду", () -> addQuickShape("Пирамида", "Пирамида", false, 24, 30, 24)));
+        mOps.add(menuItem("Добавить Сферу", () -> addQuickShape("Сфера", "Сфера", false, 24, 24, 24)));
 
-        addHeader(p, "3. ПРОЕКТ И 3D-ПЕЧАТЬ");
-        addBtn(p, "Сохранить (.scad)", new Color(50, 56, 68), this::saveProject);
-        addBtn(p, "Открыть (.scad)", new Color(50, 56, 68), this::loadProject);
-        addBtn(p, "Экспорт в .STL (Принтер)", new Color(31, 111, 235), this::exportSTL);
+        JMenu mView = new JMenu("Вид");
+        mView.add(menuItem("Изометрия XYZ", () -> setView(40, 28)));
+        mView.add(menuItem("Спереди (Главный вид)", () -> setView(0, 0)));
+        mView.add(menuItem("Сверху (Вид в плане)", () -> setView(0, 89.9)));
+        mView.add(menuItem("Слева (Боковой вид)", () -> setView(90, 0)));
 
-        addHeader(p, "ДЕРЕВО ДЕТАЛЕЙ");
-        treeList.setBackground(new Color(30, 34, 41));
-        treeList.setForeground(Color.WHITE);
-        treeList.addListSelectionListener(e -> {
-            int idx = treeList.getSelectedIndex();
+        JMenu mHelp = new JMenu("Урок / Задания");
+        mHelp.add(menuItem("Практические работы (5–9 классы)", this::showLessons));
+
+        mb.add(mFile); mb.add(mOps); mb.add(mView); mb.add(mHelp);
+        return mb;
+    }
+
+    private JMenuItem menuItem(String text, Runnable r) {
+        JMenuItem mi = new JMenuItem(text);
+        mi.addActionListener(e -> r.run());
+        return mi;
+    }
+
+    private JTabbedPane buildRibbon() {
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setBackground(KOMPAS_BG);
+        tabs.setFont(new Font("Tahoma", Font.PLAIN, 12));
+
+        JPanel pSolid = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+        pSolid.setBackground(Color.WHITE);
+        pSolid.add(ribbonBtn("Эскиз + Выдавить", "Создать объём\nиз контура", 1, () -> openSketch(false)));
+        pSolid.add(ribbonBtn("Вырезать", "Отверстие или\nпаз в детали", 2, () -> openSketch(true)));
+        pSolid.add(new JSeparator(SwingConstants.VERTICAL));
+        pSolid.add(ribbonBtn("Конус", "Тело\nвращения", 3, () -> addQuickShape("Вращение", "Конус", false, 24, 30, 24)));
+        pSolid.add(ribbonBtn("Пирамида", "Гранёное\nтело", 3, () -> addQuickShape("Пирамида", "Пирамида", false, 24, 30, 24)));
+        pSolid.add(ribbonBtn("Сфера", "Шар /\nПолусфера", 3, () -> addQuickShape("Сфера", "Сфера", false, 24, 24, 24)));
+        pSolid.add(new JSeparator(SwingConstants.VERTICAL));
+        pSolid.add(ribbonBtn("Копировать", "Дублировать\nэлемент", 0, this::duplicateObj));
+        pSolid.add(ribbonBtn("Удалить", "Удалить\nэлемент (Del)", 4, this::deleteObj));
+
+        JPanel pDraw = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+        pDraw.setBackground(Color.WHITE);
+        pDraw.add(ribbonBtn("Чертёж ГОСТ", "3 вида + рамка\nи штамп", 5, () -> new DrawingDialog(this, objects).setVisible(true)));
+        pDraw.add(ribbonBtn("Изометрия", "Вид XYZ", 0, () -> setView(40, 28)));
+        pDraw.add(ribbonBtn("Спереди", "Главный вид", 0, () -> setView(0, 0)));
+        pDraw.add(ribbonBtn("Сверху", "Вид в плане", 0, () -> setView(0, 89.9)));
+        pDraw.add(ribbonBtn("Слева", "Боковой вид", 0, () -> setView(90, 0)));
+
+        JPanel pFile = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+        pFile.setBackground(Color.WHITE);
+        pFile.add(ribbonBtn("Сохранить", "Файл .scad", 0, this::saveProject));
+        pFile.add(ribbonBtn("Открыть", "Файл .scad", 0, this::loadProject));
+        pFile.add(ribbonBtn("Экспорт STL", "Для 3D-принтера", 5, this::exportSTL));
+        pFile.add(ribbonBtn("Задания", "Урок 5-9 кл.", 0, this::showLessons));
+
+        tabs.addTab("Твердотельное моделирование", pSolid);
+        tabs.addTab("Чертёж и виды", pDraw);
+        tabs.addTab("Файл и 3D-печать", pFile);
+        return tabs;
+    }
+
+    private JButton ribbonBtn(String title, String sub, int iconType, Runnable act) {
+        JButton b = new JButton("<html><center><b>" + title + "</b><br><font size='2' color='#555555'>" + sub.replace("\n", "<br>") + "</font></center></html>");
+        b.setPreferredSize(new Dimension(112, 54));
+        b.setBackground(new Color(248, 249, 251));
+        b.setForeground(Color.BLACK);
+        b.setFocusPainted(false);
+        b.setBorder(new LineBorder(iconType == 2 ? new Color(220, 140, 140) : KOMPAS_BORDER));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> act.run());
+        return b;
+    }
+    private JPanel buildTreePanel() {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(Color.WHITE);
+        JLabel hdr = new JLabel("  Дерево построения");
+        hdr.setOpaque(true);
+        hdr.setBackground(new Color(228, 232, 238));
+        hdr.setPreferredSize(new Dimension(0, 24));
+        hdr.setFont(new Font("Tahoma", Font.BOLD, 11));
+        p.add(hdr, BorderLayout.NORTH);
+
+        rootNode = new DefaultMutableTreeNode("Деталь.m3d");
+        DefaultMutableTreeNode originNode = new DefaultMutableTreeNode("Начало координат");
+        originNode.add(new DefaultMutableTreeNode("Плоскость XY"));
+        originNode.add(new DefaultMutableTreeNode("Плоскость XZ"));
+        originNode.add(new DefaultMutableTreeNode("Плоскость YZ"));
+        rootNode.add(originNode);
+
+        bodiesNode = new DefaultMutableTreeNode("Операции и тела");
+        rootNode.add(bodiesNode);
+
+        tree = new JTree(rootNode);
+        tree.setFont(new Font("Tahoma", Font.PLAIN, 12));
+        tree.addTreeSelectionListener(e -> {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
+            if (node == null || node.getParent() != bodiesNode) return;
+            int idx = bodiesNode.getIndex(node);
             if (idx >= 0 && idx < objects.size()) selectObj(objects.get(idx));
         });
-        JScrollPane scroll = new JScrollPane(treeList);
-        scroll.setMaximumSize(new Dimension(200, 180));
-        scroll.setAlignmentX(Component.LEFT_ALIGNMENT);
-        p.add(scroll);
-
+        p.add(new JScrollPane(tree), BorderLayout.CENTER);
         return p;
     }
 
-    private JPanel buildRightPanel() {
-        JPanel p = new JPanel();
-        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        p.setPreferredSize(new Dimension(240, 0));
-        p.setBackground(new Color(38, 43, 52));
-        p.setBorder(new EmptyBorder(10, 10, 10, 10));
+    private JPanel buildParamsPanel() {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setBackground(KOMPAS_BG);
+        JLabel hdr = new JLabel("  Параметры операции");
+        hdr.setOpaque(true);
+        hdr.setBackground(new Color(228, 232, 238));
+        hdr.setPreferredSize(new Dimension(0, 24));
+        hdr.setFont(new Font("Tahoma", Font.BOLD, 11));
+        p.add(hdr, BorderLayout.NORTH);
 
-        addHeader(p, "ПОЗИЦИЯ (ММ)");
-        spPX = addSpinner(p, "X:", -500, 500, 0);
-        spPY = addSpinner(p, "Y:", -500, 500, 10);
-        spPZ = addSpinner(p, "Z:", -500, 500, 0);
+        JPanel form = new JPanel();
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.setBackground(KOMPAS_BG);
+        form.setBorder(new EmptyBorder(6, 10, 6, 10));
 
-        addHeader(p, "РАЗМЕРЫ (ММ)");
-        spSX = addSpinner(p, "Длина:", 1, 500, 20);
-        spSY = addSpinner(p, "Высота:", 1, 500, 20);
-        spSZ = addSpinner(p, "Ширина:", 1, 500, 20);
+        addGroup(form, "Размеры эскиза и выдавливания (мм)");
+        spSX = addRow(form, "Ширина (X):", 1, 500, 40);
+        spSY = addRow(form, "Высота (Y):", 1, 500, 15);
+        spSZ = addRow(form, "Глубина (Z):", 1, 500, 40);
 
-        addHeader(p, "ПОВОРОТ (ГРАДУСЫ)");
-        spRX = addSpinner(p, "Ось X:", -360, 360, 0);
-        spRY = addSpinner(p, "Ось Y:", -360, 360, 0);
-        spRZ = addSpinner(p, "Ось Z:", -360, 360, 0);
+        addGroup(form, "Смещение от центра (мм)");
+        spPX = addRow(form, "Ось X:", -500, 500, 0);
+        spPY = addRow(form, "Ось Y:", -500, 500, 7);
+        spPZ = addRow(form, "Ось Z:", -500, 500, 0);
 
-        addHeader(p, "ОПЕРАЦИИ");
-        btnColor = addBtn(p, "Цвет детали", new Color(56, 139, 253), () -> {
+        addGroup(form, "Поворот (градусы)");
+        spRX = addRow(form, "Угол X:", -360, 360, 0);
+        spRY = addRow(form, "Угол Y:", -360, 360, 0);
+        spRZ = addRow(form, "Угол Z:", -360, 360, 0);
+
+        addGroup(form, "Свойства поверхности");
+        btnColor = new JButton("Цвет материала");
+        btnColor.setMaximumSize(new Dimension(260, 26));
+        btnColor.setAlignmentX(Component.LEFT_ALIGNMENT);
+        btnColor.addActionListener(e -> {
             if (selected == null) return;
-            Color c = JColorChooser.showDialog(this, "Выберите цвет", selected.color);
+            Color c = JColorChooser.showDialog(this, "Цвет материала", selected.color);
             if (c != null) { selected.color = c; btnColor.setBackground(c); canvas.repaint(); }
         });
-        addBtn(p, "Дублировать деталь", new Color(50, 56, 68), this::duplicateObj);
-        addBtn(p, "Удалить деталь", new Color(142, 36, 36), this::deleteObj);
+        form.add(btnColor);
 
+        p.add(new JScrollPane(form), BorderLayout.CENTER);
         return p;
     }
-    private void addHeader(JPanel p, String text) {
-        JLabel l = new JLabel(text);
-        l.setForeground(new Color(139, 148, 158));
-        l.setFont(new Font("SansSerif", Font.BOLD, 11));
-        l.setBorder(new EmptyBorder(8, 0, 4, 0));
+
+    private JPanel buildStatusBar() {
+        JPanel sb = new JPanel(new BorderLayout());
+        sb.setBackground(new Color(232, 235, 240));
+        sb.setBorder(new MatteBorder(1, 0, 0, 0, KOMPAS_BORDER));
+        statusLabel = new JLabel("  КОМПАС-3D Учебный | ЛКМ — выбор | Зажать мышь — вращать | Колёсико — масштаб");
+        statusLabel.setFont(new Font("Tahoma", Font.PLAIN, 11));
+        statusLabel.setPreferredSize(new Dimension(0, 22));
+        sb.add(statusLabel, BorderLayout.WEST);
+        return sb;
+    }
+    private void addGroup(JPanel p, String title) {
+        JLabel l = new JLabel(title);
+        l.setFont(new Font("Tahoma", Font.BOLD, 11));
+        l.setForeground(KOMPAS_ACCENT);
+        l.setBorder(new EmptyBorder(6, 0, 3, 0));
         l.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.add(l);
     }
 
-    private JButton addBtn(JPanel p, String text, Color bg, Runnable action) {
-        JButton b = new JButton(text);
-        b.setMaximumSize(new Dimension(210, 28));
-        b.setBackground(bg);
-        b.setForeground(Color.WHITE);
-        b.setFocusPainted(false);
-        b.setAlignmentX(Component.LEFT_ALIGNMENT);
-        b.addActionListener(e -> action.run());
-        p.add(b);
-        p.add(Box.createVerticalStrut(4));
-        return b;
-    }
-
-    private JSpinner addSpinner(JPanel p, String label, int min, int max, int val) {
-        JPanel row = new JPanel(new BorderLayout(5, 0));
-        row.setBackground(new Color(38, 43, 52));
-        row.setMaximumSize(new Dimension(210, 26));
+    private JSpinner addRow(JPanel p, String label, int min, int max, int val) {
+        JPanel row = new JPanel(new BorderLayout(4, 0));
+        row.setBackground(KOMPAS_BG);
+        row.setMaximumSize(new Dimension(260, 24));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel l = new JLabel(label);
-        l.setForeground(Color.LIGHT_GRAY);
-        l.setPreferredSize(new Dimension(60, 24));
+        l.setFont(new Font("Tahoma", Font.PLAIN, 11));
+        l.setPreferredSize(new Dimension(95, 22));
         JSpinner sp = new JSpinner(new SpinnerNumberModel(val, min, max, 1));
         sp.addChangeListener(e -> applyUIToObj());
         row.add(l, BorderLayout.WEST);
         row.add(sp, BorderLayout.CENTER);
         p.add(row);
-        p.add(Box.createVerticalStrut(4));
+        p.add(Box.createVerticalStrut(3));
         return sp;
     }
 
-    private void addShape(String type) {
-        CadObject obj = new CadObject(type + " #" + (shapeCounter++), type);
+    private void setView(double yaw, double pitch) {
+        canvas.camYaw = yaw;
+        canvas.camPitch = pitch;
+        canvas.repaint();
+    }
+
+    private void openSketch(boolean cutMode) {
+        SketchDialog dlg = new SketchDialog(this, cutMode);
+        dlg.setVisible(true);
+        if (!dlg.confirmed) return;
+        String op = cutMode ? "Вырез выдавливанием" : "Элемент выдавливания";
+        addQuickShape(op, dlg.shape, cutMode, dlg.widthMm, dlg.heightMm, dlg.depthMm);
+    }
+
+    private void addQuickShape(String opType, String sketchShape, boolean isCut, double w, double h, double d) {
+        CadObject obj = new CadObject(opType + ":" + (shapeCounter++), opType, sketchShape, isCut);
+        obj.size = new Vec3(w, h, d);
+        obj.pos = new Vec3(0, h / 2.0, 0);
         objects.add(obj);
         refreshTree();
         selectObj(obj);
     }
 
     private void refreshTree() {
-        listModel.clear();
-        for (CadObject o : objects) listModel.addElement(o.name);
-        if (selected != null) treeList.setSelectedIndex(objects.indexOf(selected));
+        bodiesNode.removeAllChildren();
+        for (CadObject o : objects) bodiesNode.add(new DefaultMutableTreeNode(o.name));
+        ((DefaultTreeModel) tree.getModel()).reload();
+        for (int i = 0; i < tree.getRowCount(); i++) tree.expandRow(i);
     }
 
     private void selectObj(CadObject obj) {
         selected = obj;
-        if (obj == null) return;
+        canvas.selected = obj;
+        if (obj == null) { canvas.repaint(); return; }
         updatingUI = true;
         spPX.setValue((int) obj.pos.x); spPY.setValue((int) obj.pos.y); spPZ.setValue((int) obj.pos.z);
         spSX.setValue((int) obj.size.x); spSY.setValue((int) obj.size.y); spSZ.setValue((int) obj.size.z);
         spRX.setValue((int) obj.rot.x); spRY.setValue((int) obj.rot.y); spRZ.setValue((int) obj.rot.z);
         btnColor.setBackground(obj.color);
+        statusLabel.setText("  Выбрано: " + obj.name + " [" + obj.sketchShape + "] | Габариты: " + (int)obj.size.x + "×" + (int)obj.size.y + "×" + (int)obj.size.z + " мм");
         updatingUI = false;
         canvas.repaint();
     }
@@ -315,7 +313,7 @@ class CadFrame extends JFrame {
 
     private void duplicateObj() {
         if (selected == null) return;
-        CadObject copy = new CadObject(selected.type + " #" + (shapeCounter++), selected.type);
+        CadObject copy = new CadObject(selected.opType + ":" + (shapeCounter++), selected.opType, selected.sketchShape, selected.isCut);
         copy.pos = selected.pos.add(new Vec3(25, 0, 0));
         copy.size = new Vec3(selected.size.x, selected.size.y, selected.size.z);
         copy.rot = new Vec3(selected.rot.x, selected.rot.y, selected.rot.z);
@@ -330,21 +328,26 @@ class CadFrame extends JFrame {
         objects.remove(selected);
         selected = objects.isEmpty() ? null : objects.get(objects.size() - 1);
         refreshTree();
-        if (selected != null) selectObj(selected); else canvas.repaint();
+        selectObj(selected);
     }
+
+    private void showLessons() {
+        JOptionPane.showMessageDialog(this,
+            "Практические задания по программе 5–9 классов:\n\n" +
+            "1. [5–6 класс] Пластина с отверстием (Брелок):\n" +
+            "   Нажмите «Эскиз + Выдавить» (Прямоугольник 60×6×30 мм), затем «Вырезать» (Окружность 8×10×8 мм, X = -22 мм).\n\n" +
+            "2. [7–8 класс] Гайка шестигранная:\n" +
+            "   Выдавите «Шестигранник» (30×12×30 мм), затем сделайте сквозной вырез «Окружность» (14×16×14 мм) по центру.\n\n" +
+            "3. [9 класс] Оформление чертежа и 3D-печать:\n" +
+            "   Откройте вкладку «Чертёж и виды» -> «Чертёж ГОСТ», проверьте 3 проекции и сохраните в .STL.",
+            "Методические задания для урока", JOptionPane.INFORMATION_MESSAGE);
+    }
+
     private void saveProject() {
         JFileChooser fc = new JFileChooser();
+        fc.setSelectedFile(new File("Detal_1.scad"));
         if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        List<String> lines = new ArrayList<>();
-        for (CadObject o : objects) {
-            lines.add(String.format(Locale.US, "%s|%s|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%d",
-                o.name, o.type, o.pos.x, o.pos.y, o.pos.z, o.size.x, o.size.y, o.size.z, o.rot.x, o.rot.y, o.rot.z, o.color.getRGB()));
-        }
-        try {
-            Files.write(fc.getSelectedFile().toPath(), lines, StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this, "Ошибка сохранения: " + ex.getMessage());
-        }
+        try { CadStorage.save(fc.getSelectedFile(), objects); } catch (Exception ignored) {}
     }
 
     private void loadProject() {
@@ -352,134 +355,20 @@ class CadFrame extends JFrame {
         if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
         try {
             objects.clear();
-            for (String line : Files.readAllLines(fc.getSelectedFile().toPath(), StandardCharsets.UTF_8)) {
-                String[] p = line.split("\\|");
-                if (p.length < 12) continue;
-                CadObject o = new CadObject(p[0], p[1]);
-                o.pos = new Vec3(Double.parseDouble(p[2]), Double.parseDouble(p[3]), Double.parseDouble(p[4]));
-                o.size = new Vec3(Double.parseDouble(p[5]), Double.parseDouble(p[6]), Double.parseDouble(p[7]));
-                o.rot = new Vec3(Double.parseDouble(p[8]), Double.parseDouble(p[9]), Double.parseDouble(p[10]));
-                o.color = new Color(Integer.parseInt(p[11]));
-                objects.add(o);
-            }
+            objects.addAll(CadStorage.load(fc.getSelectedFile()));
             refreshTree();
-            if (!objects.isEmpty()) selectObj(objects.get(0));
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Ошибка загрузки: " + ex.getMessage());
-        }
+            selectObj(objects.isEmpty() ? null : objects.get(0));
+        } catch (Exception ignored) {}
     }
 
     private void exportSTL() {
         if (objects.isEmpty()) return;
         JFileChooser fc = new JFileChooser();
-        fc.setSelectedFile(new File("model_3d.stl"));
+        fc.setSelectedFile(new File("Detal_1.stl"));
         if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        StringBuilder sb = new StringBuilder("solid SchoolCAD3D\n");
-        for (CadObject o : objects) {
-            List<Vec3> wv = new ArrayList<>();
-            for (Vec3 v : o.verts) wv.add(o.transform(v));
-            for (Face3D f : o.faces) {
-                for (int i = 1; i < f.idx.length - 1; i++) {
-                    Vec3 a = wv.get(f.idx[0]), b = wv.get(f.idx[i]), c = wv.get(f.idx[i + 1]);
-                    Vec3 n = b.sub(a).cross(c.sub(a)).normalize();
-                    sb.append(String.format(Locale.US, "  facet normal %.4f %.4f %.4f\n    outer loop\n", n.x, n.y, n.z));
-                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n", a.x, a.y, a.z));
-                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n", b.x, b.y, b.z));
-                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n    endloop\n  endfacet\n", c.x, c.y, c.z));
-                }
-            }
-        }
-        sb.append("endsolid SchoolCAD3D\n");
         try {
-            Files.writeString(fc.getSelectedFile().toPath(), sb.toString(), StandardCharsets.UTF_8);
-            JOptionPane.showMessageDialog(this, "Модель успешно экспортирована в .STL для 3D-принтера!");
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this, "Ошибка экспорта: " + ex.getMessage());
-        }
-    }
-
-    class ViewportPanel extends JPanel {
-        ViewportPanel() {
-            setBackground(new Color(22, 25, 31));
-            addMouseListener(new MouseAdapter() {
-                public void mousePressed(MouseEvent e) { lastMouse = e.getPoint(); }
-            });
-            addMouseMotionListener(new MouseMotionAdapter() {
-                public void mouseDragged(MouseEvent e) {
-                    if (lastMouse == null) return;
-                    camYaw += (e.getX() - lastMouse.x) * 0.5;
-                    camPitch = Math.max(-89.9, Math.min(89.9, camPitch + (e.getY() - lastMouse.y) * 0.5));
-                    lastMouse = e.getPoint();
-                    repaint();
-                }
-            });
-            addMouseWheelListener(e -> {
-                camZoom = Math.max(0.5, Math.min(10.0, camZoom - e.getWheelRotation() * 0.25));
-                repaint();
-            });
-        }
-
-        private double[] project(Vec3 p) {
-            double yaw = Math.toRadians(camYaw), pitch = Math.toRadians(camPitch);
-            double x1 = p.x * Math.cos(yaw) - p.z * Math.sin(yaw);
-            double z1 = p.x * Math.sin(yaw) + p.z * Math.cos(yaw);
-            double y2 = p.y * Math.cos(pitch) - z1 * Math.sin(pitch);
-            double z2 = p.y * Math.sin(pitch) + z1 * Math.cos(pitch);
-            return new double[]{getWidth() / 2.0 + x1 * camZoom, getHeight() / 2.0 - y2 * camZoom, z2};
-        }
-
-        @Override
-        protected void paintComponent(Graphics g0) {
-            super.paintComponent(g0);
-            Graphics2D g = (Graphics2D) g0;
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-            g.setColor(new Color(48, 54, 61));
-            for (int i = -100; i <= 100; i += 20) {
-                double[] a1 = project(new Vec3(i, 0, -100)), a2 = project(new Vec3(i, 0, 100));
-                g.drawLine((int) a1[0], (int) a1[1], (int) a2[0], (int) a2[1]);
-                double[] b1 = project(new Vec3(-100, 0, i)), b2 = project(new Vec3(100, 0, i));
-                g.drawLine((int) b1[0], (int) b1[1], (int) b2[0], (int) b2[1]);
-            }
-
-            class Poly {
-                double depth; Path2D path; Color fill; boolean isSel;
-                Poly(double d, Path2D p, Color c, boolean s) { depth = d; path = p; fill = c; isSel = s; }
-            }
-            List<Poly> polys = new ArrayList<>();
-            Vec3 light = new Vec3(0.4, 0.8, 0.5).normalize();
-
-            for (CadObject o : objects) {
-                List<Vec3> wv = new ArrayList<>();
-                for (Vec3 v : o.verts) wv.add(o.transform(v));
-                for (Face3D f : o.faces) {
-                    Vec3 v0 = wv.get(f.idx[0]), v1 = wv.get(f.idx[1]), v2 = wv.get(f.idx[2]);
-                    Vec3 norm = v1.sub(v0).cross(v2.sub(v0)).normalize();
-                    double shade = Math.max(0.3, Math.min(1.0, 0.45 + 0.55 * Math.max(0, norm.dot(light))));
-                    Color c = new Color((int)(o.color.getRed() * shade), (int)(o.color.getGreen() * shade), (int)(o.color.getBlue() * shade));
-
-                    Path2D path = new Path2D.Double();
-                    double avgD = 0;
-                    for (int i = 0; i < f.idx.length; i++) {
-                        double[] pr = project(wv.get(f.idx[i]));
-                        if (i == 0) path.moveTo(pr[0], pr[1]); else path.lineTo(pr[0], pr[1]);
-                        avgD += pr[2];
-                    }
-                    path.closePath();
-                    polys.add(new Poly(avgD / f.idx.length, path, c, o == selected));
-                }
-            }
-
-            polys.sort(Comparator.comparingDouble(p -> p.depth));
-            for (Poly p : polys) {
-                g.setColor(p.fill);
-                g.fill(p.path);
-                g.setColor(p.isSel ? Color.ORANGE : new Color(20, 24, 30));
-                g.draw(p.path);
-            }
-
-            g.setColor(Color.LIGHT_GRAY);
-            g.drawString("Зажмите мышь — вращать камеру | Колёсико — приблизить", 14, getHeight() - 14);
-        }
+            CadStorage.exportStl(fc.getSelectedFile(), objects);
+            JOptionPane.showMessageDialog(this, "Деталь сохранена в формат STL для 3D-принтера!");
+        } catch (Exception ignored) {}
     }
 }
