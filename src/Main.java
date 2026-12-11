@@ -2,9 +2,14 @@ import javax.swing.*;
 import javax.swing.border.*;
 import javax.swing.tree.*;
 import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.Path2D;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class Main {
     public static void main(String[] args) {
@@ -12,140 +17,671 @@ public class Main {
     }
 }
 
-class KompasMainFrame extends JFrame {
-    private final List<CadObject> objects = new ArrayList<>();
-    private CadObject selected = null;
+class Vec3 {
+    double x, y, z;
+    Vec3(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
+    Vec3 add(Vec3 b) { return new Vec3(x + b.x, y + b.y, z + b.z); }
+    Vec3 sub(Vec3 b) { return new Vec3(x - b.x, y - b.y, z - b.z); }
+    Vec3 cross(Vec3 b) { return new Vec3(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x); }
+    double dot(Vec3 b) { return x * b.x + y * b.y + z * b.z; }
+    Vec3 normalize() {
+        double len = Math.sqrt(x * x + y * y + z * z);
+        return len > 1e-5 ? new Vec3(x / len, y / len, z / len) : new Vec3(0, 1, 0);
+    }
+}
 
-    private DefaultMutableTreeNode rootNode, bodiesNode;
-    private JTree tree;
-    private JSpinner spPX, spPY, spPZ, spSX, spSY, spSZ, spRX, spRY, spRZ;
-    private JButton btnColor;
-    private JLabel statusLabel;
-    private KompasViewport canvas;
-    private boolean updatingUI = false;
-    private int shapeCounter = 1;
+class Face3D {
+    int[] idx;
+    Face3D(int... idx) { this.idx = idx; }
+}
 
-    private final Color KOMPAS_BG = new Color(240, 240, 240);
-    private final Color KOMPAS_BORDER = new Color(200, 200, 200);
-    private final Color KOMPAS_ACCENT = new Color(0, 120, 215);
+class CadObject {
+    String name;
+    String opType;
+    String sketchShape;
+    boolean isCut;
 
-    KompasMainFrame() {
-        setTitle("КОМПАС-3D Учебная версия v2.0 — [Деталь.m3d]");
-        setSize(1200, 760);
-        setLocationRelativeTo(null);
-        setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setLayout(new BorderLayout());
+    Vec3 pos = new Vec3(0, 10, 0);
+    Vec3 size = new Vec3(30, 20, 30);
+    Vec3 rot = new Vec3(0, 0, 0);
+    Color color = new Color(165, 185, 205);
 
-        canvas = new KompasViewport(objects, this::selectObj, this::deleteObj);
+    List<Vec3> verts = new ArrayList<>();
+    List<Face3D> faces = new ArrayList<>();
 
-        JPanel topArea = new JPanel(new BorderLayout());
-        topArea.add(buildMenuBar(), BorderLayout.NORTH);
-        topArea.add(buildRibbon(), BorderLayout.CENTER);
-        add(topArea, BorderLayout.NORTH);
-
-        JSplitPane leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildTreePanel(), buildParamsPanel());
-        leftSplit.setDividerLocation(260);
-        leftSplit.setPreferredSize(new Dimension(290, 0));
-        leftSplit.setBorder(new MatteBorder(0, 0, 0, 1, KOMPAS_BORDER));
-        add(leftSplit, BorderLayout.WEST);
-
-        add(canvas, BorderLayout.CENTER);
-        add(buildStatusBar(), BorderLayout.SOUTH);
-
-        addQuickShape("Выдавливание", "Прямоугольник", false, 40, 15, 40);
+    CadObject(String name, String opType, String sketchShape, boolean isCut) {
+        this.name = name;
+        this.opType = opType;
+        this.sketchShape = sketchShape;
+        this.isCut = isCut;
+        if (isCut) {
+            this.color = new Color(235, 110, 100);
+            this.size = new Vec3(12, 26, 12);
+        }
+        buildMesh();
     }
 
-    private JMenuBar buildMenuBar() {
-        JMenuBar mb = new JMenuBar();
-        mb.setBackground(Color.WHITE);
-        mb.setBorder(new MatteBorder(0, 0, 1, 0, KOMPAS_BORDER));
-
-        JMenu mFile = new JMenu("Файл");
-        mFile.add(menuItem("Создать деталь", () -> { objects.clear(); shapeCounter = 1; refreshTree(); selected = null; canvas.repaint(); }));
-        mFile.add(menuItem("Открыть проект (.scad)...", this::loadProject));
-        mFile.add(menuItem("Сохранить проект (.scad)...", this::saveProject));
-        mFile.addSeparator();
-        mFile.add(menuItem("Создать чертёж по ГОСТ...", () -> new DrawingDialog(this, objects).setVisible(true)));
-        mFile.add(menuItem("Экспорт в .STL (3D-принтер)...", this::exportSTL));
-        mFile.addSeparator();
-        mFile.add(menuItem("Выход", () -> System.exit(0)));
-
-        JMenu mOps = new JMenu("Операции");
-        mOps.add(menuItem("Эскиз -> Элемент выдавливания...", () -> openSketch(false)));
-        mOps.add(menuItem("Эскиз -> Вырезать выдавливанием (Отверстие)...", () -> openSketch(true)));
-        mOps.addSeparator();
-        mOps.add(menuItem("Добавить Конус", () -> addQuickShape("Вращение", "Конус", false, 24, 30, 24)));
-        mOps.add(menuItem("Добавить Пирамиду", () -> addQuickShape("Пирамида", "Пирамида", false, 24, 30, 24)));
-        mOps.add(menuItem("Добавить Сферу", () -> addQuickShape("Сфера", "Сфера", false, 24, 24, 24)));
-
-        JMenu mView = new JMenu("Вид");
-        mView.add(menuItem("Изометрия XYZ", () -> setView(40, 28)));
-        mView.add(menuItem("Спереди (Главный вид)", () -> setView(0, 0)));
-        mView.add(menuItem("Сверху (Вид в плане)", () -> setView(0, 89.9)));
-        mView.add(menuItem("Слева (Боковой вид)", () -> setView(90, 0)));
-
-        JMenu mHelp = new JMenu("Урок / Задания");
-        mHelp.add(menuItem("Практические работы (5–9 классы)", this::showLessons));
-
-        mb.add(mFile); mb.add(mOps); mb.add(mView); mb.add(mHelp);
-        return mb;
+    void buildMesh() {
+        verts.clear();
+        faces.clear();
+        switch (sketchShape) {
+            case "Прямоугольник" -> {
+                verts.addAll(List.of(
+                    new Vec3(-0.5,-0.5,-0.5), new Vec3(0.5,-0.5,-0.5), new Vec3(0.5,0.5,-0.5), new Vec3(-0.5,0.5,-0.5),
+                    new Vec3(-0.5,-0.5, 0.5), new Vec3(0.5,-0.5, 0.5), new Vec3(0.5,0.5, 0.5), new Vec3(-0.5,0.5, 0.5)
+                ));
+                faces.add(new Face3D(0, 3, 2, 1));
+                faces.add(new Face3D(4, 5, 6, 7));
+                faces.add(new Face3D(0, 1, 5, 4));
+                faces.add(new Face3D(2, 3, 7, 6));
+                faces.add(new Face3D(0, 4, 7, 3));
+                faces.add(new Face3D(1, 2, 6, 5));
+            }
+            case "Окружность", "Шестигранник" -> {
+                int segs = sketchShape.equals("Шестигранник") ? 6 : 24;
+                for (int i = 0; i < segs; i++) {
+                    double a = 2 * Math.PI * i / segs;
+                    double x = Math.cos(a) * 0.5, z = Math.sin(a) * 0.5;
+                    verts.add(new Vec3(x, -0.5, z));
+                    verts.add(new Vec3(x, 0.5, z));
+                }
+                int[] bot = new int[segs], top = new int[segs];
+                for (int i = 0; i < segs; i++) {
+                    int n = (i + 1) % segs;
+                    faces.add(new Face3D(i * 2, i * 2 + 1, n * 2 + 1, n * 2));
+                    bot[segs - 1 - i] = i * 2;
+                    top[i] = i * 2 + 1;
+                }
+                faces.add(new Face3D(bot));
+                faces.add(new Face3D(top));
+            }
+            case "Конус", "Пирамида" -> {
+                int segs = sketchShape.equals("Пирамида") ? 4 : 24;
+                verts.add(new Vec3(0, 0.5, 0));
+                int[] bot = new int[segs];
+                for (int i = 0; i < segs; i++) {
+                    double a = 2 * Math.PI * i / segs + (segs == 4 ? Math.PI / 4 : 0);
+                    verts.add(new Vec3(Math.cos(a) * 0.5, -0.5, Math.sin(a) * 0.5));
+                    bot[segs - 1 - i] = i + 1;
+                }
+                for (int i = 0; i < segs; i++) {
+                    int n = (i + 1) % segs;
+                    faces.add(new Face3D(0, n + 1, i + 1));
+                }
+                faces.add(new Face3D(bot));
+            }
+            case "Сфера" -> {
+                int rings = 10, sectors = 16;
+                for (int r = 0; r <= rings; r++) {
+                    double v = Math.PI * r / rings;
+                    double y = Math.cos(v) * 0.5;
+                    double rad = Math.sin(v) * 0.5;
+                    for (int s = 0; s < sectors; s++) {
+                        double u = 2 * Math.PI * s / sectors;
+                        verts.add(new Vec3(Math.cos(u) * rad, y, Math.sin(u) * rad));
+                    }
+                }
+                for (int r = 0; r < rings; r++) {
+                    for (int s = 0; s < sectors; s++) {
+                        int ns = (s + 1) % sectors;
+                        faces.add(new Face3D(r * sectors + s, r * sectors + ns, (r + 1) * sectors + ns, (r + 1) * sectors + s));
+                    }
+                }
+            }
+        }
     }
 
-    private JMenuItem menuItem(String text, Runnable r) {
-        JMenuItem mi = new JMenuItem(text);
-        mi.addActionListener(e -> r.run());
-        return mi;
+    Vec3 transform(Vec3 v) {
+        double px = v.x * size.x, py = v.y * size.y, pz = v.z * size.z;
+        double rx = Math.toRadians(rot.x), ry = Math.toRadians(rot.y), rz = Math.toRadians(rot.z);
+
+        double y1 = py * Math.cos(rx) - pz * Math.sin(rx);
+        double z1 = py * Math.sin(rx) + pz * Math.cos(rx);
+        py = y1; pz = z1;
+
+        double x2 = px * Math.cos(ry) + pz * Math.sin(ry);
+        double z2 = -px * Math.sin(ry) + pz * Math.cos(ry);
+        px = x2; pz = z2;
+
+        double x3 = px * Math.cos(rz) - py * Math.sin(rz);
+        double y3 = px * Math.sin(rz) + py * Math.cos(rz);
+
+        return new Vec3(x3 + pos.x, y3 + pos.y, pz + pos.z);
+    }
+}
+class CadStorage {
+    static void save(File f, List<CadObject> objects) throws Exception {
+        List<String> lines = new ArrayList<>();
+        for (CadObject o : objects) {
+            lines.add(String.format(Locale.US, "%s|%s|%s|%b|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%d",
+                o.name, o.opType, o.sketchShape, o.isCut,
+                o.pos.x, o.pos.y, o.pos.z, o.size.x, o.size.y, o.size.z,
+                o.rot.x, o.rot.y, o.rot.z, o.color.getRGB()));
+        }
+        Files.write(f.toPath(), lines, StandardCharsets.UTF_8);
     }
 
-    private JTabbedPane buildRibbon() {
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.setBackground(KOMPAS_BG);
-        tabs.setFont(new Font("Tahoma", Font.PLAIN, 12));
-
-        JPanel pSolid = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
-        pSolid.setBackground(Color.WHITE);
-        pSolid.add(ribbonBtn("Эскиз + Выдавить", "Создать объём\nиз контура", 1, () -> openSketch(false)));
-        pSolid.add(ribbonBtn("Вырезать", "Отверстие или\nпаз в детали", 2, () -> openSketch(true)));
-        pSolid.add(new JSeparator(SwingConstants.VERTICAL));
-        pSolid.add(ribbonBtn("Конус", "Тело\nвращения", 3, () -> addQuickShape("Вращение", "Конус", false, 24, 30, 24)));
-        pSolid.add(ribbonBtn("Пирамида", "Гранёное\nтело", 3, () -> addQuickShape("Пирамида", "Пирамида", false, 24, 30, 24)));
-        pSolid.add(ribbonBtn("Сфера", "Шар /\nПолусфера", 3, () -> addQuickShape("Сфера", "Сфера", false, 24, 24, 24)));
-        pSolid.add(new JSeparator(SwingConstants.VERTICAL));
-        pSolid.add(ribbonBtn("Копировать", "Дублировать\nэлемент", 0, this::duplicateObj));
-        pSolid.add(ribbonBtn("Удалить", "Удалить\nэлемент (Del)", 4, this::deleteObj));
-
-        JPanel pDraw = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
-        pDraw.setBackground(Color.WHITE);
-        pDraw.add(ribbonBtn("Чертёж ГОСТ", "3 вида + рамка\nи штамп", 5, () -> new DrawingDialog(this, objects).setVisible(true)));
-        pDraw.add(ribbonBtn("Изометрия", "Вид XYZ", 0, () -> setView(40, 28)));
-        pDraw.add(ribbonBtn("Спереди", "Главный вид", 0, () -> setView(0, 0)));
-        pDraw.add(ribbonBtn("Сверху", "Вид в плане", 0, () -> setView(0, 89.9)));
-        pDraw.add(ribbonBtn("Слева", "Боковой вид", 0, () -> setView(90, 0)));
-
-        JPanel pFile = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
-        pFile.setBackground(Color.WHITE);
-        pFile.add(ribbonBtn("Сохранить", "Файл .scad", 0, this::saveProject));
-        pFile.add(ribbonBtn("Открыть", "Файл .scad", 0, this::loadProject));
-        pFile.add(ribbonBtn("Экспорт STL", "Для 3D-принтера", 5, this::exportSTL));
-        pFile.add(ribbonBtn("Задания", "Урок 5-9 кл.", 0, this::showLessons));
-
-        tabs.addTab("Твердотельное моделирование", pSolid);
-        tabs.addTab("Чертёж и виды", pDraw);
-        tabs.addTab("Файл и 3D-печать", pFile);
-        return tabs;
+    static List<CadObject> load(File f) throws Exception {
+        List<CadObject> list = new ArrayList<>();
+        for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
+            String[] p = line.split("\\|");
+            if (p.length < 14) continue;
+            CadObject o = new CadObject(p[0], p[1], p[2], Boolean.parseBoolean(p[3]));
+            o.pos = new Vec3(Double.parseDouble(p[4]), Double.parseDouble(p[5]), Double.parseDouble(p[6]));
+            o.size = new Vec3(Double.parseDouble(p[7]), Double.parseDouble(p[8]), Double.parseDouble(p[9]));
+            o.rot = new Vec3(Double.parseDouble(p[10]), Double.parseDouble(p[11]), Double.parseDouble(p[12]));
+            o.color = new Color(Integer.parseInt(p[13]));
+            list.add(o);
+        }
+        return list;
     }
 
-    private JButton ribbonBtn(String title, String sub, int iconType, Runnable act) {
-        JButton b = new JButton("<html><center><b>" + title + "</b><br><font size='2' color='#555555'>" + sub.replace("\n", "<br>") + "</font></center></html>");
-        b.setPreferredSize(new Dimension(112, 54));
-        b.setBackground(new Color(248, 249, 251));
-        b.setForeground(Color.BLACK);
-        b.setFocusPainted(false);
-        b.setBorder(new LineBorder(iconType == 2 ? new Color(220, 140, 140) : KOMPAS_BORDER));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.addActionListener(e -> act.run());
-        return b;
+    static void exportStl(File f, List<CadObject> objects) throws Exception {
+        StringBuilder sb = new StringBuilder("solid KompasEdu3D\n");
+        for (CadObject o : objects) {
+            if (o.isCut) continue;
+            List<Vec3> wv = new ArrayList<>();
+            for (Vec3 v : o.verts) wv.add(o.transform(v));
+            for (Face3D f3 : o.faces) {
+                for (int i = 1; i < f3.idx.length - 1; i++) {
+                    Vec3 a = wv.get(f3.idx[0]), b = wv.get(f3.idx[i]), c = wv.get(f3.idx[i + 1]);
+                    Vec3 n = b.sub(a).cross(c.sub(a)).normalize();
+                    sb.append(String.format(Locale.US, "  facet normal %.4f %.4f %.4f\n    outer loop\n", n.x, n.y, n.z));
+                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n", a.x, a.y, a.z));
+                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n", b.x, b.y, b.z));
+                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n    endloop\n  endfacet\n", c.x, c.y, c.z));
+                }
+            }
+        }
+        sb.append("endsolid KompasEdu3D\n");
+        Files.writeString(f.toPath(), sb.toString(), StandardCharsets.UTF_8);
     }
+}
+
+class KompasViewport extends JPanel {
+    final List<CadObject> objects;
+    CadObject selected = null;
+    double camYaw = 40, camPitch = 28, camZoom = 2.8;
+    private Point lastMouse, pressMouse;
+    private final Consumer<CadObject> onSelect;
+    private final Runnable onDelete;
+
+    class Poly {
+        double depth; Path2D path; Color fill; CadObject owner;
+        Poly(double d, Path2D p, Color c, CadObject o) { depth = d; path = p; fill = c; owner = o; }
+    }
+    private List<Poly> lastPolys = new ArrayList<>();
+
+    KompasViewport(List<CadObject> objects, Consumer<CadObject> onSelect, Runnable onDelete) {
+        this.objects = objects;
+        this.onSelect = onSelect;
+        this.onDelete = onDelete;
+
+        addMouseListener(new MouseAdapter() {
+            public void mousePressed(MouseEvent e) { lastMouse = e.getPoint(); pressMouse = e.getPoint(); }
+            public void mouseReleased(MouseEvent e) {
+                if (pressMouse != null && pressMouse.distance(e.getPoint()) < 4) {
+                    for (int i = lastPolys.size() - 1; i >= 0; i--) {
+                        if (lastPolys.get(i).path.contains(e.getPoint())) {
+                            onSelect.accept(lastPolys.get(i).owner);
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        addMouseMotionListener(new MouseMotionAdapter() {
+            public void mouseDragged(MouseEvent e) {
+                if (lastMouse == null) return;
+                camYaw += (e.getX() - lastMouse.x) * 0.5;
+                camPitch = Math.max(-89.9, Math.min(89.9, camPitch + (e.getY() - lastMouse.y) * 0.5));
+                lastMouse = e.getPoint();
+                repaint();
+            }
+        });
+        addMouseWheelListener(e -> {
+            camZoom = Math.max(0.5, Math.min(10.0, camZoom - e.getWheelRotation() * 0.25));
+            repaint();
+        });
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "del");
+        getActionMap().put("del", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) { onDelete.run(); }
+        });
+    }
+    private double[] project(Vec3 p) {
+        double yaw = Math.toRadians(camYaw), pitch = Math.toRadians(camPitch);
+        double x1 = p.x * Math.cos(yaw) - p.z * Math.sin(yaw);
+        double z1 = p.x * Math.sin(yaw) + p.z * Math.cos(yaw);
+        double y2 = p.y * Math.cos(pitch) - z1 * Math.sin(pitch);
+        double z2 = p.y * Math.sin(pitch) + z1 * Math.cos(pitch);
+        return new double[]{getWidth() / 2.0 + x1 * camZoom, getHeight() / 2.0 - y2 * camZoom, z2};
+    }
+
+    @Override
+    protected void paintComponent(Graphics g0) {
+        super.paintComponent(g0);
+        Graphics2D g = (Graphics2D) g0;
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        g.setPaint(new GradientPaint(0, 0, new Color(228, 235, 245), 0, getHeight(), Color.WHITE));
+        g.fillRect(0, 0, getWidth(), getHeight());
+
+        for (int i = -100; i <= 100; i += 10) {
+            g.setColor(i % 50 == 0 ? new Color(180, 192, 208) : new Color(216, 222, 232));
+            double[] a1 = project(new Vec3(i, 0, -100)), a2 = project(new Vec3(i, 0, 100));
+            g.drawLine((int) a1[0], (int) a1[1], (int) a2[0], (int) a2[1]);
+            double[] b1 = project(new Vec3(-100, 0, i)), b2 = project(new Vec3(100, 0, i));
+            g.drawLine((int) b1[0], (int) b1[1], (int) b2[0], (int) b2[1]);
+        }
+
+        List<Poly> polys = new ArrayList<>();
+        Vec3 light = new Vec3(0.4, 0.85, 0.5).normalize();
+
+        for (CadObject o : objects) {
+            List<Vec3> wv = new ArrayList<>();
+            for (Vec3 v : o.verts) wv.add(o.transform(v));
+            for (Face3D f : o.faces) {
+                Vec3 v0 = wv.get(f.idx[0]), v1 = wv.get(f.idx[1]), v2 = wv.get(f.idx[2]);
+                Vec3 norm = v1.sub(v0).cross(v2.sub(v0)).normalize();
+                double shade = Math.max(0.5, Math.min(1.0, 0.6 + 0.4 * Math.max(0, norm.dot(light))));
+                Color base = (o == selected) ? new Color(135, 215, 145) : o.color;
+                Color c = new Color(
+                    (int)(base.getRed() * shade),
+                    (int)(base.getGreen() * shade),
+                    (int)(base.getBlue() * shade),
+                    o.isCut ? 175 : 255
+                );
+
+                Path2D path = new Path2D.Double();
+                double avgD = 0;
+                for (int i = 0; i < f.idx.length; i++) {
+                    double[] pr = project(wv.get(f.idx[i]));
+                    if (i == 0) path.moveTo(pr[0], pr[1]); else path.lineTo(pr[0], pr[1]);
+                    avgD += pr[2];
+                }
+                path.closePath();
+                polys.add(new Poly(avgD / f.idx.length, path, c, o));
+            }
+        }
+
+        polys.sort(Comparator.comparingDouble(p -> p.depth));
+        lastPolys = polys;
+        for (Poly p : polys) {
+            g.setColor(p.fill);
+            g.fill(p.path);
+            g.setColor(p.owner == selected ? new Color(30, 130, 45) : (p.owner.isCut ? new Color(190, 50, 50) : new Color(75, 85, 95)));
+            g.draw(p.path);
+        }
+
+        int gx = 45, gy = getHeight() - 45;
+        double yaw = Math.toRadians(camYaw), pitch = Math.toRadians(camPitch);
+        Vec3[] axes = { new Vec3(28, 0, 0), new Vec3(0, 28, 0), new Vec3(0, 0, 28) };
+        Color[] cols = { new Color(210, 45, 45), new Color(35, 150, 60), new Color(30, 100, 210) };
+        String[] names = { "X", "Y", "Z" };
+        g.setStroke(new BasicStroke(2f));
+        for (int i = 0; i < 3; i++) {
+            double x1 = axes[i].x * Math.cos(yaw) - axes[i].z * Math.sin(yaw);
+            double z1 = axes[i].x * Math.sin(yaw) + axes[i].z * Math.cos(yaw);
+            double y2 = axes[i].y * Math.cos(pitch) - z1 * Math.sin(pitch);
+            int ex = gx + (int) x1, ey = gy - (int) y2;
+            g.setColor(cols[i]);
+            g.drawLine(gx, gy, ex, ey);
+            g.drawString(names[i], ex + 3, ey);
+        }
+    }
+}
+class SketchDialog extends JDialog {
+    boolean confirmed = false;
+    String shape = "Прямоугольник";
+    double widthMm = 40, depthMm = 40, heightMm = 20;
+    boolean isCut = false;
+
+    SketchDialog(JFrame parent, boolean cutMode) {
+        super(parent, cutMode ? "Эскиз -> Вырезать выдавливанием (Отверстие)" : "Эскиз -> Элемент выдавливания", true);
+        this.isCut = cutMode;
+        setSize(560, 400);
+        setLocationRelativeTo(parent);
+        setLayout(new BorderLayout(10, 10));
+
+        JComboBox<String> cbShape = new JComboBox<>(new String[]{"Прямоугольник", "Окружность", "Шестигранник"});
+        JSpinner spW = new JSpinner(new SpinnerNumberModel(cutMode ? 12 : 40, 2, 300, 1));
+        JSpinner spD = new JSpinner(new SpinnerNumberModel(cutMode ? 12 : 40, 2, 300, 1));
+        JSpinner spH = new JSpinner(new SpinnerNumberModel(cutMode ? 30 : 20, 2, 300, 1));
+
+        JPanel preview = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                super.paintComponent(g0);
+                Graphics2D g = (Graphics2D) g0;
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, getWidth(), getHeight());
+
+                g.setColor(new Color(230, 235, 242));
+                for (int x = 0; x < getWidth(); x += 15) g.drawLine(x, 0, x, getHeight());
+                for (int y = 0; y < getHeight(); y += 15) g.drawLine(0, y, getWidth(), y);
+
+                int cx = getWidth() / 2, cy = getHeight() / 2;
+                g.setColor(new Color(210, 60, 60));
+                g.drawLine(0, cy, getWidth(), cy);
+                g.setColor(new Color(40, 110, 210));
+                g.drawLine(cx, 0, cx, getHeight());
+
+                int w = ((Number) spW.getValue()).intValue() * 2;
+                int d = ((Number) spD.getValue()).intValue() * 2;
+                String sh = (String) cbShape.getSelectedItem();
+
+                g.setStroke(new BasicStroke(2.2f));
+                g.setColor(cutMode ? new Color(210, 50, 50) : new Color(0, 110, 210));
+                if ("Прямоугольник".equals(sh)) {
+                    g.drawRect(cx - w / 2, cy - d / 2, w, d);
+                } else if ("Окружность".equals(sh)) {
+                    g.drawOval(cx - w / 2, cy - d / 2, w, d);
+                } else {
+                    Polygon poly = new Polygon();
+                    for (int i = 0; i < 6; i++) {
+                        double a = Math.PI / 3 * i;
+                        poly.addPoint(cx + (int)(Math.cos(a) * w / 2), cy + (int)(Math.sin(a) * d / 2));
+                    }
+                    g.drawPolygon(poly);
+                }
+                g.setColor(Color.DARK_GRAY);
+                g.drawString("Плоскость эскиза XZ (шаг сетки 5 мм)", 10, 18);
+            }
+        };
+
+        cbShape.addActionListener(e -> preview.repaint());
+        spW.addChangeListener(e -> preview.repaint());
+        spD.addChangeListener(e -> preview.repaint());
+
+        JPanel right = new JPanel(new GridLayout(9, 1, 4, 4));
+        right.setBorder(BorderFactory.createEmptyBorder(10, 5, 10, 10));
+        right.add(new JLabel("Контур эскиза:"));
+        right.add(cbShape);
+        right.add(new JLabel("Ширина X (мм):"));
+        right.add(spW);
+        right.add(new JLabel("Глубина Z (мм):"));
+        right.add(spD);
+        right.add(new JLabel(cutMode ? "Глубина выреза Y (мм):" : "Высота выдавливания Y (мм):"));
+        right.add(spH);
+
+        JButton ok = new JButton(cutMode ? "Вырезать" : "Выдавить");
+        ok.setBackground(new Color(0, 120, 215));
+        ok.setForeground(Color.WHITE);
+        ok.addActionListener(e -> {
+            shape = (String) cbShape.getSelectedItem();
+            widthMm = ((Number) spW.getValue()).doubleValue();
+            depthMm = ((Number) spD.getValue()).doubleValue();
+            heightMm = ((Number) spH.getValue()).doubleValue();
+            confirmed = true;
+            dispose();
+        });
+        right.add(ok);
+
+        add(preview, BorderLayout.CENTER);
+        add(right, BorderLayout.EAST);
+    }
+}
+
+class DrawingDialog extends JDialog {
+    DrawingDialog(JFrame parent, List<CadObject> objects) {
+        super(parent, "Чертёж детали (ГОСТ)", true);
+        setSize(900, 650);
+        setLocationRelativeTo(parent);
+
+        add(new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                super.paintComponent(g0);
+                Graphics2D g = (Graphics2D) g0;
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, getWidth(), getHeight());
+
+                g.setColor(Color.BLACK);
+                g.setStroke(new BasicStroke(2f));
+                int left = 40, top = 20, w = getWidth() - 60, h = getHeight() - 40;
+                g.drawRect(left, top, w, h);
+
+                int sw = 340, sh = 95;
+                int sx = left + w - sw, sy = top + h - sh;
+                g.drawRect(sx, sy, sw, sh);
+                g.setStroke(new BasicStroke(1f));
+                g.drawLine(sx, sy + 30, sx + sw, sy + 30);
+                g.drawLine(sx, sy + 60, sx + sw, sy + 60);
+                g.drawLine(sx + 180, sy, sx + 180, sy + sh);
+                g.setFont(new Font("Serif", Font.ITALIC, 13));
+                g.drawString("Школьный проект (3D-Модель)", sx + 8, sy + 20);
+                g.drawString("Учебная деталь", sx + 8, sy + 50);
+                g.drawString("Масштаб 2:1", sx + 190, sy + 20);
+                g.drawString("Лист 1  Листов 1", sx + 190, sy + 50);
+                g.drawString("КОМПАС-3D Учебный", sx + 190, sy + 82);
+                g.drawString("Выполнил: Ученик", sx + 8, sy + 82);
+
+                drawView(g, objects, 230, 190, 0, "Главный вид (спереди)");
+                drawView(g, objects, 230, 410, 1, "Вид сверху");
+                drawView(g, objects, 540, 190, 2, "Вид слева");
+            }
+
+            private void drawView(Graphics2D g, List<CadObject> objs, int cx, int cy, int mode, String title) {
+                g.setColor(Color.DARK_GRAY);
+                g.setFont(new Font("SansSerif", Font.PLAIN, 11));
+                g.drawString(title, cx - 55, cy - 85);
+
+                double scale = 2.0;
+                for (CadObject o : objs) {
+                    int x = cx, y = cy, rw = 20, rh = 20;
+                    if (mode == 0) {
+                        x = cx + (int)((o.pos.x - o.size.x / 2) * scale);
+                        y = cy - (int)((o.pos.y + o.size.y / 2) * scale);
+                        rw = (int)(o.size.x * scale);
+                        rh = (int)(o.size.y * scale);
+                    } else if (mode == 1) {
+                        x = cx + (int)((o.pos.x - o.size.x / 2) * scale);
+                        y = cy + (int)((o.pos.z - o.size.z / 2) * scale);
+                        rw = (int)(o.size.x * scale);
+                        rh = (int)(o.size.z * scale);
+                    } else {
+                        x = cx + (int)((o.pos.z - o.size.z / 2) * scale);
+                        y = cy - (int)((o.pos.y + o.size.y / 2) * scale);
+                        rw = (int)(o.size.z * scale);
+                        rh = (int)(o.size.y * scale);
+                    }
+
+                    if (o.isCut) {
+                        g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{5f, 4f}, 0f));
+                        g.setColor(new Color(180, 40, 40));
+                    } else {
+                        g.setStroke(new BasicStroke(1.8f));
+                        g.setColor(Color.BLACK);
+                    }
+
+                    if (mode == 1 && ("Окружность".equals(o.sketchShape) || "Конус".equals(o.sketchShape) || "Сфера".equals(o.sketchShape))) {
+                        g.drawOval(x, y, rw, rh);
+                    } else {
+                        g.drawRect(x, y, rw, rh);
+                    }
+                }
+            }
+        });
+    }
+}
+class SketchDialog extends JDialog {
+    boolean confirmed = false;
+    String shape = "Прямоугольник";
+    double widthMm = 40, depthMm = 40, heightMm = 20;
+    boolean isCut = false;
+
+    SketchDialog(JFrame parent, boolean cutMode) {
+        super(parent, cutMode ? "Эскиз -> Вырезать выдавливанием (Отверстие)" : "Эскиз -> Элемент выдавливания", true);
+        this.isCut = cutMode;
+        setSize(560, 400);
+        setLocationRelativeTo(parent);
+        setLayout(new BorderLayout(10, 10));
+
+        JComboBox<String> cbShape = new JComboBox<>(new String[]{"Прямоугольник", "Окружность", "Шестигранник"});
+        JSpinner spW = new JSpinner(new SpinnerNumberModel(cutMode ? 12 : 40, 2, 300, 1));
+        JSpinner spD = new JSpinner(new SpinnerNumberModel(cutMode ? 12 : 40, 2, 300, 1));
+        JSpinner spH = new JSpinner(new SpinnerNumberModel(cutMode ? 30 : 20, 2, 300, 1));
+
+        JPanel preview = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                super.paintComponent(g0);
+                Graphics2D g = (Graphics2D) g0;
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, getWidth(), getHeight());
+
+                g.setColor(new Color(230, 235, 242));
+                for (int x = 0; x < getWidth(); x += 15) g.drawLine(x, 0, x, getHeight());
+                for (int y = 0; y < getHeight(); y += 15) g.drawLine(0, y, getWidth(), y);
+
+                int cx = getWidth() / 2, cy = getHeight() / 2;
+                g.setColor(new Color(210, 60, 60));
+                g.drawLine(0, cy, getWidth(), cy);
+                g.setColor(new Color(40, 110, 210));
+                g.drawLine(cx, 0, cx, getHeight());
+
+                int w = ((Number) spW.getValue()).intValue() * 2;
+                int d = ((Number) spD.getValue()).intValue() * 2;
+                String sh = (String) cbShape.getSelectedItem();
+
+                g.setStroke(new BasicStroke(2.2f));
+                g.setColor(cutMode ? new Color(210, 50, 50) : new Color(0, 110, 210));
+                if ("Прямоугольник".equals(sh)) {
+                    g.drawRect(cx - w / 2, cy - d / 2, w, d);
+                } else if ("Окружность".equals(sh)) {
+                    g.drawOval(cx - w / 2, cy - d / 2, w, d);
+                } else {
+                    Polygon poly = new Polygon();
+                    for (int i = 0; i < 6; i++) {
+                        double a = Math.PI / 3 * i;
+                        poly.addPoint(cx + (int)(Math.cos(a) * w / 2), cy + (int)(Math.sin(a) * d / 2));
+                    }
+                    g.drawPolygon(poly);
+                }
+                g.setColor(Color.DARK_GRAY);
+                g.drawString("Плоскость эскиза XZ (шаг сетки 5 мм)", 10, 18);
+            }
+        };
+
+        cbShape.addActionListener(e -> preview.repaint());
+        spW.addChangeListener(e -> preview.repaint());
+        spD.addChangeListener(e -> preview.repaint());
+
+        JPanel right = new JPanel(new GridLayout(9, 1, 4, 4));
+        right.setBorder(BorderFactory.createEmptyBorder(10, 5, 10, 10));
+        right.add(new JLabel("Контур эскиза:"));
+        right.add(cbShape);
+        right.add(new JLabel("Ширина X (мм):"));
+        right.add(spW);
+        right.add(new JLabel("Глубина Z (мм):"));
+        right.add(spD);
+        right.add(new JLabel(cutMode ? "Глубина выреза Y (мм):" : "Высота выдавливания Y (мм):"));
+        right.add(spH);
+
+        JButton ok = new JButton(cutMode ? "Вырезать" : "Выдавить");
+        ok.setBackground(new Color(0, 120, 215));
+        ok.setForeground(Color.WHITE);
+        ok.addActionListener(e -> {
+            shape = (String) cbShape.getSelectedItem();
+            widthMm = ((Number) spW.getValue()).doubleValue();
+            depthMm = ((Number) spD.getValue()).doubleValue();
+            heightMm = ((Number) spH.getValue()).doubleValue();
+            confirmed = true;
+            dispose();
+        });
+        right.add(ok);
+
+        add(preview, BorderLayout.CENTER);
+        add(right, BorderLayout.EAST);
+    }
+}
+
+class DrawingDialog extends JDialog {
+    DrawingDialog(JFrame parent, List<CadObject> objects) {
+        super(parent, "Чертёж детали (ГОСТ)", true);
+        setSize(900, 650);
+        setLocationRelativeTo(parent);
+
+        add(new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                super.paintComponent(g0);
+                Graphics2D g = (Graphics2D) g0;
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, getWidth(), getHeight());
+
+                g.setColor(Color.BLACK);
+                g.setStroke(new BasicStroke(2f));
+                int left = 40, top = 20, w = getWidth() - 60, h = getHeight() - 40;
+                g.drawRect(left, top, w, h);
+
+                int sw = 340, sh = 95;
+                int sx = left + w - sw, sy = top + h - sh;
+                g.drawRect(sx, sy, sw, sh);
+                g.setStroke(new BasicStroke(1f));
+                g.drawLine(sx, sy + 30, sx + sw, sy + 30);
+                g.drawLine(sx, sy + 60, sx + sw, sy + 60);
+                g.drawLine(sx + 180, sy, sx + 180, sy + sh);
+                g.setFont(new Font("Serif", Font.ITALIC, 13));
+                g.drawString("Школьный проект (3D-Модель)", sx + 8, sy + 20);
+                g.drawString("Учебная деталь", sx + 8, sy + 50);
+                g.drawString("Масштаб 2:1", sx + 190, sy + 20);
+                g.drawString("Лист 1  Листов 1", sx + 190, sy + 50);
+                g.drawString("КОМПАС-3D Учебный", sx + 190, sy + 82);
+                g.drawString("Выполнил: Ученик", sx + 8, sy + 82);
+
+                drawView(g, objects, 230, 190, 0, "Главный вид (спереди)");
+                drawView(g, objects, 230, 410, 1, "Вид сверху");
+                drawView(g, objects, 540, 190, 2, "Вид слева");
+            }
+
+            private void drawView(Graphics2D g, List<CadObject> objs, int cx, int cy, int mode, String title) {
+                g.setColor(Color.DARK_GRAY);
+                g.setFont(new Font("SansSerif", Font.PLAIN, 11));
+                g.drawString(title, cx - 55, cy - 85);
+
+                double scale = 2.0;
+                for (CadObject o : objs) {
+                    int x = cx, y = cy, rw = 20, rh = 20;
+                    if (mode == 0) {
+                        x = cx + (int)((o.pos.x - o.size.x / 2) * scale);
+                        y = cy - (int)((o.pos.y + o.size.y / 2) * scale);
+                        rw = (int)(o.size.x * scale);
+                        rh = (int)(o.size.y * scale);
+                    } else if (mode == 1) {
+                        x = cx + (int)((o.pos.x - o.size.x / 2) * scale);
+                        y = cy + (int)((o.pos.z - o.size.z / 2) * scale);
+                        rw = (int)(o.size.x * scale);
+                        rh = (int)(o.size.z * scale);
+                    } else {
+                        x = cx + (int)((o.pos.z - o.size.z / 2) * scale);
+                        y = cy - (int)((o.pos.y + o.size.y / 2) * scale);
+                        rw = (int)(o.size.z * scale);
+                        rh = (int)(o.size.y * scale);
+                    }
+
+                    if (o.isCut) {
+                        g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[]{5f, 4f}, 0f));
+                        g.setColor(new Color(180, 40, 40));
+                    } else {
+                        g.setStroke(new BasicStroke(1.8f));
+                        g.setColor(Color.BLACK);
+                    }
+
+                    if (mode == 1 && ("Окружность".equals(o.sketchShape) || "Конус".equals(o.sketchShape) || "Сфера".equals(o.sketchShape))) {
+                        g.drawOval(x, y, rw, rh);
+                    } else {
+                        g.drawRect(x, y, rw, rh);
+                    }
+                }
+            }
+        });
+    }
+}
     private JPanel buildTreePanel() {
         JPanel p = new JPanel(new BorderLayout());
         p.setBackground(Color.WHITE);
