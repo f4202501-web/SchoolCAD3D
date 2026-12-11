@@ -516,7 +516,8 @@ class CosmoMainFrame extends JFrame {
         JPanel pFile = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6)); pFile.setBackground(Color.WHITE);
         pFile.add(ribbonBtn("Сохранить", "Файл .scad", 1, false, this::saveProject));
         pFile.add(ribbonBtn("Открыть", "Файл .scad", 3, false, this::loadProject));
-        pFile.add(ribbonBtn("Экспорт STL", "На 3D-принтер", 4, false, this::exportSTL));
+                pFile.add(ribbonBtn("3D-Печать", "Выбор принтера", 4, false, () -> PrintManager.openPrintDialog(this, objects)));
+        pFile.add(ribbonBtn("Экспорт STL", "Сетка модели", 5, false, () -> PrintManager.exportStl(this, objects)));
 
         tabs.addTab("Твердотельное моделирование", pSolid); tabs.addTab("Чертёж, виды и МЦХ", pDraw); tabs.addTab("Файл и 3D-печать", pFile);
         return tabs;
@@ -698,25 +699,18 @@ class CosmoMainFrame extends JFrame {
         refreshTree(); selectObj(selected);
     }
 
-    private void saveProject() {
-        JFileChooser fc = new JFileChooser(); fc.setSelectedFile(new File("Detal_1.scad"));
-        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) try { CadStorage.save(fc.getSelectedFile(), objects); } catch (Exception ignored) {}
+        private void saveProject() {
+        PrintManager.saveProject(this, objects, statusLabel);
     }
 
     private void loadProject() {
-        JFileChooser fc = new JFileChooser();
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) try {
-            objects.clear(); objects.addAll(CadStorage.load(fc.getSelectedFile())); refreshTree();
+        PrintManager.loadProject(this, objects, () -> {
+            refreshTree();
             selectObj(objects.isEmpty() ? null : objects.get(0));
-        } catch (Exception ignored) {}
+        });
     }
 
     private void exportSTL() {
-        if (objects.isEmpty()) return;
-        JFileChooser fc = new JFileChooser(); fc.setSelectedFile(new File("Detal_1.stl"));
-        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) try {
-            CadStorage.exportStl(fc.getSelectedFile(), objects);
-            JOptionPane.showMessageDialog(this, "Деталь сохранена в формат STL для 3D-принтера!");
-        } catch (Exception ignored) {}
+        PrintManager.exportStl(this, objects);
     }
 }
