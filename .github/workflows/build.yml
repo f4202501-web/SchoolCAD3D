@@ -1,0 +1,26 @@
+name: Build SchoolCAD3D Java
+on: [push]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Compile and Package JAR
+        run: |
+          mkdir -p out
+          javac -encoding UTF-8 -d out src/Main.java
+          echo "Main-Class: Main" > manifest.txt
+          jar cfm SchoolCAD3D.jar manifest.txt -C out .
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: SchoolCAD 3D v1.0.0 (Java)
+          files: SchoolCAD3D.jar
