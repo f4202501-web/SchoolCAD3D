@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 
 public class Main {
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new KompasMainFrame().setVisible(true));
+        SwingUtilities.invokeLater(() -> new CosmoMainFrame().setVisible(true));
     }
 }
 
@@ -166,48 +166,54 @@ class CadIcons {
         return new ImageIcon(img);
     }
 }
-class CadIcons {
-    static Image appLogo() {
-        BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setColor(new Color(0, 110, 210));
-        g.fillRoundRect(4, 4, 56, 56, 14, 14);
-        g.setColor(Color.WHITE);
-        g.setStroke(new BasicStroke(3.5f));
-        g.drawPolygon(new int[]{32, 50, 32, 14}, new int[]{12, 22, 32, 22}, 4);
-        g.drawPolygon(new int[]{14, 32, 32, 14}, new int[]{22, 32, 50, 40}, 4);
-        g.drawPolygon(new int[]{50, 32, 32, 50}, new int[]{22, 32, 50, 40}, 4);
-        g.dispose();
-        return img;
+class CadStorage {
+    static void save(File f, List<CadObject> objects) throws Exception {
+        List<String> lines = new ArrayList<>();
+        for (CadObject o : objects) {
+            lines.add(String.format(Locale.US, "%s|%s|%s|%b|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%.2f|%d",
+                o.name, o.opType, o.sketchShape, o.isCut, o.pos.x, o.pos.y, o.pos.z,
+                o.size.x, o.size.y, o.size.z, o.rot.x, o.rot.y, o.rot.z, o.color.getRGB()));
+        }
+        Files.write(f.toPath(), lines, StandardCharsets.UTF_8);
     }
 
-    static Icon toolIcon(int type) {
-        BufferedImage img = new BufferedImage(22, 22, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        if (type == 1) {
-            g.setColor(new Color(45, 165, 80)); g.fillRect(4, 6, 14, 11);
-            g.setColor(new Color(20, 95, 45)); g.drawRect(4, 6, 14, 11);
-        } else if (type == 2) {
-            g.setColor(new Color(220, 65, 65)); g.fillOval(4, 4, 14, 14);
-            g.setColor(Color.WHITE); g.drawLine(7, 11, 15, 11);
-        } else if (type == 3) {
-            g.setColor(new Color(0, 120, 215));
-            g.fillRect(3, 4, 6, 6); g.fillRect(13, 4, 6, 6);
-            g.fillRect(3, 13, 6, 6); g.fillRect(13, 13, 6, 6);
-        } else if (type == 4) {
-            g.setColor(new Color(230, 135, 30)); g.fillOval(3, 3, 16, 16);
-            g.setColor(Color.WHITE); g.drawString("M", 6, 15);
-        } else {
-            g.setColor(new Color(95, 135, 185));
-            g.fillPolygon(new int[]{11, 19, 3}, new int[]{3, 18, 18}, 3);
+    static List<CadObject> load(File f) throws Exception {
+        List<CadObject> list = new ArrayList<>();
+        for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
+            String[] p = line.split("\\|");
+            if (p.length < 14) continue;
+            CadObject o = new CadObject(p[0], p[1], p[2], Boolean.parseBoolean(p[3]));
+            o.pos = new Vec3(Double.parseDouble(p[4]), Double.parseDouble(p[5]), Double.parseDouble(p[6]));
+            o.size = new Vec3(Double.parseDouble(p[7]), Double.parseDouble(p[8]), Double.parseDouble(p[9]));
+            o.rot = new Vec3(Double.parseDouble(p[10]), Double.parseDouble(p[11]), Double.parseDouble(p[12]));
+            o.color = new Color(Integer.parseInt(p[13]));
+            list.add(o);
         }
-        g.dispose();
-        return new ImageIcon(img);
+        return list;
+    }
+
+    static void exportStl(File f, List<CadObject> objects) throws Exception {
+        StringBuilder sb = new StringBuilder("solid CosmoCAD3D\n");
+        for (CadObject o : objects) {
+            if (o.isCut) continue;
+            List<Vec3> wv = new ArrayList<>();
+            for (Vec3 v : o.verts) wv.add(o.transform(v));
+            for (Face3D f3 : o.faces) {
+                for (int i = 1; i < f3.idx.length - 1; i++) {
+                    Vec3 a = wv.get(f3.idx[0]), b = wv.get(f3.idx[i]), c = wv.get(f3.idx[i + 1]);
+                    Vec3 n = b.sub(a).cross(c.sub(a)).normalize();
+                    sb.append(String.format(Locale.US, "  facet normal %.4f %.4f %.4f\n    outer loop\n", n.x, n.y, n.z));
+                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n", a.x, a.y, a.z));
+                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n", b.x, b.y, b.z));
+                    sb.append(String.format(Locale.US, "      vertex %.4f %.4f %.4f\n    endloop\n  endfacet\n", c.x, c.y, c.z));
+                }
+            }
+        }
+        sb.append("endsolid CosmoCAD3D\n");
+        Files.writeString(f.toPath(), sb.toString(), StandardCharsets.UTF_8);
     }
 }
-class KompasViewport extends JPanel {
+class CosmoViewport extends JPanel {
     final List<CadObject> objects;
     CadObject selected = null;
     double camYaw = 40, camPitch = 28, camZoom = 2.8;
@@ -221,7 +227,7 @@ class KompasViewport extends JPanel {
     }
     private List<Poly> lastPolys = new ArrayList<>();
 
-    KompasViewport(List<CadObject> objects, Consumer<CadObject> onSelect, Runnable onDelete) {
+    CosmoViewport(List<CadObject> objects, Consumer<CadObject> onSelect, Runnable onDelete) {
         this.objects = objects; this.onSelect = onSelect; this.onDelete = onDelete;
         addMouseListener(new MouseAdapter() {
             public void mousePressed(MouseEvent e) { lastMouse = e.getPoint(); pressMouse = e.getPoint(); }
@@ -380,7 +386,7 @@ class SketchDialog extends JDialog {
 }
 class DrawingDialog extends JDialog {
     DrawingDialog(JFrame parent, List<CadObject> objects) {
-        super(parent, "Чертёж детали (ГОСТ)", true);
+        super(parent, "Чертёж детали (ГОСТ) — CosmoCAD 3D", true);
         setSize(900, 650); setLocationRelativeTo(parent);
         add(new JPanel() {
             @Override
@@ -397,12 +403,12 @@ class DrawingDialog extends JDialog {
                 g.drawLine(sx, sy + 30, sx + sw, sy + 30); g.drawLine(sx, sy + 60, sx + sw, sy + 60);
                 g.drawLine(sx + 180, sy, sx + 180, sy + sh);
                 g.setFont(new Font("Serif", Font.ITALIC, 13));
-                g.drawString("Школьный проект (3D-Модель)", sx + 8, sy + 20);
-                g.drawString("Учебная деталь", sx + 8, sy + 50);
+                g.drawString("Деталь 3D (Модель)", sx + 8, sy + 20);
+                g.drawString("Сборочный чертёж", sx + 8, sy + 50);
                 g.drawString("Масштаб 2:1", sx + 190, sy + 20);
                 g.drawString("Лист 1  Листов 1", sx + 190, sy + 50);
-                g.drawString("КОМПАС-3D Учебный", sx + 190, sy + 82);
-                g.drawString("Выполнил: Ученик", sx + 8, sy + 82);
+                g.drawString("CosmoCAD 3D", sx + 190, sy + 82);
+                g.drawString("Разработал", sx + 8, sy + 82);
                 drawView(g, objects, 230, 190, 0, "Главный вид (спереди)");
                 drawView(g, objects, 230, 410, 1, "Вид сверху");
                 drawView(g, objects, 540, 190, 2, "Вид слева");
@@ -425,7 +431,7 @@ class DrawingDialog extends JDialog {
         });
     }
 }
-class KompasMainFrame extends JFrame {
+class CosmoMainFrame extends JFrame {
     private final List<CadObject> objects = new ArrayList<>();
     private CadObject selected = null;
     private DefaultMutableTreeNode rootNode, bodiesNode;
@@ -433,29 +439,29 @@ class KompasMainFrame extends JFrame {
     private JSpinner spPX, spPY, spPZ, spSX, spSY, spSZ, spRX, spRY, spRZ;
     private JButton btnColor;
     private JLabel statusLabel;
-    private KompasViewport canvas;
+    private CosmoViewport canvas;
     private boolean updatingUI = false;
     private int shapeCounter = 1;
-    private final Color KOMPAS_BG = new Color(240, 240, 240), KOMPAS_BORDER = new Color(200, 200, 200), KOMPAS_ACCENT = new Color(0, 120, 215);
+    private final Color UI_BG = new Color(240, 240, 240), UI_BORDER = new Color(200, 200, 200), UI_ACCENT = new Color(0, 120, 215);
 
-    KompasMainFrame() {
-        setTitle("КОМПАС-3D Учебная версия v2.1 — [Деталь.m3d]");
+    CosmoMainFrame() {
+        setTitle("CosmoCAD 3D v2.1 — [Деталь.m3d]");
         setIconImage(CadIcons.appLogo());
         setSize(1220, 760); setLocationRelativeTo(null); setDefaultCloseOperation(EXIT_ON_CLOSE); setLayout(new BorderLayout());
-        canvas = new KompasViewport(objects, this::selectObj, this::deleteObj);
+        canvas = new CosmoViewport(objects, this::selectObj, this::deleteObj);
         JPanel topArea = new JPanel(new BorderLayout());
         topArea.add(buildMenuBar(), BorderLayout.NORTH); topArea.add(buildRibbon(), BorderLayout.CENTER);
         add(topArea, BorderLayout.NORTH);
         JSplitPane leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildTreePanel(), buildParamsPanel());
         leftSplit.setDividerLocation(260); leftSplit.setPreferredSize(new Dimension(290, 0));
-        leftSplit.setBorder(new MatteBorder(0, 0, 0, 1, KOMPAS_BORDER));
+        leftSplit.setBorder(new MatteBorder(0, 0, 0, 1, UI_BORDER));
         add(leftSplit, BorderLayout.WEST);
         add(canvas, BorderLayout.CENTER); add(buildStatusBar(), BorderLayout.SOUTH);
         addQuickShape("Выдавливание", "Прямоугольник", false, 40, 15, 40);
     }
 
     private JMenuBar buildMenuBar() {
-        JMenuBar mb = new JMenuBar(); mb.setBackground(Color.WHITE); mb.setBorder(new MatteBorder(0, 0, 1, 0, KOMPAS_BORDER));
+        JMenuBar mb = new JMenuBar(); mb.setBackground(Color.WHITE); mb.setBorder(new MatteBorder(0, 0, 1, 0, UI_BORDER));
         JMenu mFile = new JMenu("Файл");
         mFile.add(menuItem("Создать деталь", () -> { objects.clear(); shapeCounter = 1; refreshTree(); selected = null; canvas.repaint(); }));
         mFile.add(menuItem("Открыть проект (.scad)...", this::loadProject));
@@ -486,7 +492,7 @@ class KompasMainFrame extends JFrame {
     private JMenuItem menuItem(String text, Runnable r) { JMenuItem mi = new JMenuItem(text); mi.addActionListener(e -> r.run()); return mi; }
 
     private JTabbedPane buildRibbon() {
-        JTabbedPane tabs = new JTabbedPane(); tabs.setBackground(KOMPAS_BG); tabs.setFont(new Font("Tahoma", Font.PLAIN, 12));
+        JTabbedPane tabs = new JTabbedPane(); tabs.setBackground(UI_BG); tabs.setFont(new Font("Tahoma", Font.PLAIN, 12));
         JPanel pSolid = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6)); pSolid.setBackground(Color.WHITE);
         pSolid.add(ribbonBtn("Эскиз + Выдавить", "Создать объём", 1, false, () -> openSketch(false)));
         pSolid.add(ribbonBtn("Вырезать", "Отверстие / паз", 2, true, () -> openSketch(true)));
@@ -520,7 +526,7 @@ class KompasMainFrame extends JFrame {
         JButton b = new JButton("<html><center><b>" + title + "</b><br><font size='2' color='#555555'>" + sub + "</font></center></html>", CadIcons.toolIcon(iconId));
         b.setVerticalTextPosition(SwingConstants.BOTTOM); b.setHorizontalTextPosition(SwingConstants.CENTER);
         b.setPreferredSize(new Dimension(114, 62)); b.setBackground(new Color(248, 249, 251)); b.setForeground(Color.BLACK);
-        b.setFocusPainted(false); b.setBorder(new LineBorder(redBorder ? new Color(220, 140, 140) : KOMPAS_BORDER));
+        b.setFocusPainted(false); b.setBorder(new LineBorder(redBorder ? new Color(220, 140, 140) : UI_BORDER));
         b.addActionListener(e -> act.run());
         return b;
     }
@@ -547,12 +553,12 @@ class KompasMainFrame extends JFrame {
     }
 
     private JPanel buildParamsPanel() {
-        JPanel p = new JPanel(new BorderLayout()); p.setBackground(KOMPAS_BG);
+        JPanel p = new JPanel(new BorderLayout()); p.setBackground(UI_BG);
         JLabel hdr = new JLabel("  Параметры операции"); hdr.setOpaque(true); hdr.setBackground(new Color(228, 232, 238));
         hdr.setPreferredSize(new Dimension(0, 24)); hdr.setFont(new Font("Tahoma", Font.BOLD, 11));
         p.add(hdr, BorderLayout.NORTH);
         JPanel form = new JPanel(); form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        form.setBackground(KOMPAS_BG); form.setBorder(new EmptyBorder(6, 10, 6, 10));
+        form.setBackground(UI_BG); form.setBorder(new EmptyBorder(6, 10, 6, 10));
 
         addGroup(form, "Размеры эскиза и выдавливания (мм)");
         spSX = addRow(form, "Ширина (X):", 1, 500, 40); spSY = addRow(form, "Высота (Y):", 1, 500, 15); spSZ = addRow(form, "Глубина (Z):", 1, 500, 40);
@@ -573,20 +579,20 @@ class KompasMainFrame extends JFrame {
     }
 
     private JPanel buildStatusBar() {
-        JPanel sb = new JPanel(new BorderLayout()); sb.setBackground(new Color(232, 235, 240)); sb.setBorder(new MatteBorder(1, 0, 0, 0, KOMPAS_BORDER));
-        statusLabel = new JLabel("  КОМПАС-3D Учебный v2.1 | ЛКМ — выбор | Зажать мышь — вращать | Колёсико — масштаб");
+        JPanel sb = new JPanel(new BorderLayout()); sb.setBackground(new Color(232, 235, 240)); sb.setBorder(new MatteBorder(1, 0, 0, 0, UI_BORDER));
+        statusLabel = new JLabel("  CosmoCAD 3D v2.1 | ЛКМ — выбор | Зажать мышь — вращать | Колёсико — масштаб");
         statusLabel.setFont(new Font("Tahoma", Font.PLAIN, 11)); statusLabel.setPreferredSize(new Dimension(0, 22));
         sb.add(statusLabel, BorderLayout.WEST);
         return sb;
     }
 
     private void addGroup(JPanel p, String title) {
-        JLabel l = new JLabel(title); l.setFont(new Font("Tahoma", Font.BOLD, 11)); l.setForeground(KOMPAS_ACCENT);
+        JLabel l = new JLabel(title); l.setFont(new Font("Tahoma", Font.BOLD, 11)); l.setForeground(UI_ACCENT);
         l.setBorder(new EmptyBorder(6, 0, 3, 0)); l.setAlignmentX(Component.LEFT_ALIGNMENT); p.add(l);
     }
 
     private JSpinner addRow(JPanel p, String label, int min, int max, int val) {
-        JPanel row = new JPanel(new BorderLayout(4, 0)); row.setBackground(KOMPAS_BG);
+        JPanel row = new JPanel(new BorderLayout(4, 0)); row.setBackground(UI_BG);
         row.setMaximumSize(new Dimension(260, 24)); row.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel l = new JLabel(label); l.setFont(new Font("Tahoma", Font.PLAIN, 11)); l.setPreferredSize(new Dimension(95, 22));
         JSpinner sp = new JSpinner(new SpinnerNumberModel(val, min, max, 1)); sp.addChangeListener(e -> applyUIToObj());
@@ -683,7 +689,7 @@ class KompasMainFrame extends JFrame {
             "• Объём вырезов (отверстий): %.2f см³\n" +
             "• Итоговый объём детали: %.2f см³\n" +
             "• Расход пластика PLA (100%% заполнение): %.1f г",
-            objects.size(), solidVol, cutVol, netVol, plaGrams), "МЦХ модели (КОМПАС-3D)", JOptionPane.INFORMATION_MESSAGE);
+            objects.size(), solidVol, cutVol, netVol, plaGrams), "МЦХ модели — CosmoCAD 3D", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void deleteObj() {
