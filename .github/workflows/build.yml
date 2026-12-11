@@ -15,12 +15,12 @@ jobs:
       - name: Compile and Package JAR
         run: |
           mkdir -p out
-          javac -encoding UTF-8 -d out src/Main.java
+          javac -encoding UTF-8 -d out src/*.java
           echo "Main-Class: Main" > manifest.txt
           jar cfm SchoolCAD3D.jar manifest.txt -C out .
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: SchoolCAD 3D v1.0.0 (Java)
+          tag_name: v2.0.0
+          name: KompasEdu 3D v2.0.0 (Java)
           files: SchoolCAD3D.jar
