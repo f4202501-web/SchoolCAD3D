@@ -1,4 +1,4 @@
-name: Build SchoolCAD3D Java
+name: Build CosmoCAD 3D
 on: [push]
 permissions:
   contents: write
@@ -12,15 +12,15 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-      - name: Compile and Package JAR
+      - name: Compile and Package JAR (Java 8 Compatible)
         run: |
           mkdir -p out
-          javac -encoding UTF-8 -d out src/*.java
+          javac --release 8 -encoding UTF-8 -d out src/*.java
           echo "Main-Class: Main" > manifest.txt
-          jar cfm SchoolCAD3D.jar manifest.txt -C out .
+          jar cfm CosmoCAD3D.jar manifest.txt -C out .
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: KompasEdu 3D v2.0.0 (Java)
-          files: SchoolCAD3D.jar
+          tag_name: v3.0.0
+          name: CosmoCAD 3D v3.0.0 (Netbook Edition)
+          files: CosmoCAD3D.jar
