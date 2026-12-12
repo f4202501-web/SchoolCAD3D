@@ -2,6 +2,8 @@ import javax.print.*;
 import javax.swing.*;
 import java.awt.*;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.List;
 
@@ -15,15 +17,95 @@ class PrintManager {
     }
 
     static void saveProject(CosmoMainFrame frame, List<CadObject> objects, JLabel status) {
-        File f = nativeDialog(frame, "Сохранить проект CosmoCAD 3D", "Detal_1.scad", true);
+        String[] formats = {
+            "STL (.stl) — Мировой стандарт для 3D-печати и слайсеров",
+            "OBJ (.obj) — Мировой стандарт для Blender, 3ds Max и игр",
+            "PLY (.ply) — Инженерный стандарт 3D-сканирования и САПР",
+            "SCAD (.scad) — Файл проекта CosmoCAD 3D (сохраняет дерево)"
+        };
+        String choice = (String) JOptionPane.showInputDialog(
+            frame,
+            "Выберите формат файла для сохранения модели:",
+            "Сохранить модель как... (Выбор стандарта)",
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            formats,
+            formats[0]
+        );
+        if (choice == null) return;
+
+        String ext = ".stl";
+        if (choice.startsWith("OBJ")) ext = ".obj";
+        else if (choice.startsWith("PLY")) ext = ".ply";
+        else if (choice.startsWith("SCAD")) ext = ".scad";
+
+        File f = nativeDialog(frame, "Сохранить файл (" + ext.toUpperCase() + ")", "Detal_1" + ext, true);
         if (f == null) return;
-        if (!f.getName().toLowerCase().endsWith(".scad")) f = new File(f.getParentFile(), f.getName() + ".scad");
+        if (!f.getName().toLowerCase().endsWith(ext)) {
+            f = new File(f.getParentFile(), f.getName() + ext);
+        }
+
         try {
-            CadStorage.save(f, objects);
-            status.setText("  Проект сохранён: " + f.getAbsolutePath());
+            if (ext.equals(".scad")) CadStorage.save(f, objects);
+            else if (ext.equals(".stl")) CadStorage.exportStl(f, objects);
+            else if (ext.equals(".obj")) exportObj(f, objects);
+            else if (ext.equals(".ply")) exportPly(f, objects);
+
+            status.setText("  Файл сохранён (" + ext.toUpperCase() + "): " + f.getAbsolutePath());
+            JOptionPane.showMessageDialog(frame, "Модель успешно сохранена в формате " + ext.toUpperCase() + ":\n" + f.getAbsolutePath());
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(frame, "Ошибка сохранения: " + ex.getMessage());
         }
+    }
+    static void exportObj(File f, List<CadObject> objects) throws Exception {
+        StringBuilder sb = new StringBuilder("# CosmoCAD 3D Wavefront OBJ\n");
+        int vOffset = 1;
+        for (CadObject o : objects) {
+            if (o.isCut) continue;
+            sb.append("o ").append(o.name.replace(' ', '_').replace(':', '_')).append("\n");
+            for (Vec3 v : o.verts) {
+                Vec3 w = o.transform(v);
+                sb.append(String.format(Locale.US, "v %.4f %.4f %.4f\n", w.x, w.y, w.z));
+            }
+            for (Face3D face : o.faces) {
+                sb.append("f");
+                for (int idx : face.idx) sb.append(" ").append(idx + vOffset);
+                sb.append("\n");
+            }
+            vOffset += o.verts.size();
+        }
+        Files.write(f.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    static void exportPly(File f, List<CadObject> objects) throws Exception {
+        List<Vec3> allVerts = new ArrayList<>();
+        List<int[]> allFaces = new ArrayList<>();
+        int vOffset = 0;
+        for (CadObject o : objects) {
+            if (o.isCut) continue;
+            for (Vec3 v : o.verts) allVerts.add(o.transform(v));
+            for (Face3D face : o.faces) {
+                int[] fIdx = new int[face.idx.length];
+                for (int i = 0; i < face.idx.length; i++) fIdx[i] = face.idx[i] + vOffset;
+                allFaces.add(fIdx);
+            }
+            vOffset += o.verts.size();
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("ply\nformat ascii 1.0\ncomment Exported from CosmoCAD 3D\n");
+        sb.append("element vertex ").append(allVerts.size()).append("\n");
+        sb.append("property float x\nproperty float y\nproperty float z\n");
+        sb.append("element face ").append(allFaces.size()).append("\n");
+        sb.append("property list uchar int vertex_indices\nend_header\n");
+        for (Vec3 v : allVerts) {
+            sb.append(String.format(Locale.US, "%.4f %.4f %.4f\n", v.x, v.y, v.z));
+        }
+        for (int[] face : allFaces) {
+            sb.append(face.length);
+            for (int idx : face) sb.append(" ").append(idx);
+            sb.append("\n");
+        }
+        Files.write(f.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     static void loadProject(CosmoMainFrame frame, List<CadObject> objects, Runnable onLoaded) {
@@ -37,7 +119,6 @@ class PrintManager {
             JOptionPane.showMessageDialog(frame, "Ошибка открытия: " + ex.getMessage());
         }
     }
-
     static void exportStl(Frame frame, List<CadObject> objects) {
         if (objects.isEmpty()) return;
         File f = nativeDialog(frame, "Экспорт .STL для 3D-принтера", "Detal_1.stl", true);
@@ -70,7 +151,6 @@ class PrintManager {
         });
         JSpinner spInfill = new JSpinner(new SpinnerNumberModel(20, 5, 100, 5));
         JLabel lblDetect = new JLabel("Поиск подключённых 3D-принтеров...");
-
         Runnable scan = () -> {
             printerModel.removeAllElements();
             List<String> found = new ArrayList<>();
@@ -116,7 +196,6 @@ class PrintManager {
             else if (sel.contains("255×210")) { spBedX.setValue(255); spBedZ.setValue(210); }
             else { spBedX.setValue(220); spBedZ.setValue(220); }
         });
-
         double solidVol = 0, cutVol = 0, maxX = 0, maxZ = 0;
         for (CadObject o : objects) {
             if (o.isCut) cutVol += o.getVolumeCm3();
