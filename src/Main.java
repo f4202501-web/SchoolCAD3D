@@ -189,15 +189,25 @@ class CosmoViewport extends JPanel {
         this.objects = objects; this.onSelect = onSelect; this.onDelete = onDelete;
         setLayout(new FlowLayout(FlowLayout.RIGHT, 8, 8));
 
-        // Плавающая панель видов прямо поверх 3D-сцены (как в КОМПАС-3D)
         JPanel hud = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 3));
-        hud.setBackground(new Color(255, 255, 255, 230));
-        hud.setBorder(new LineBorder(CadTheme.BORDER, 1, true));
+        hud.setBackground(CadTheme.bgPanel());
+        hud.setBorder(new LineBorder(CadTheme.border(), 1, true));
         hud.add(hudBtn("Изометрия", () -> setAngles(40, 28)));
         hud.add(hudBtn("Спереди", () -> setAngles(0, 0)));
         hud.add(hudBtn("Сверху", () -> setAngles(0, 89.9)));
         hud.add(hudBtn("Слева", () -> setAngles(90, 0)));
         hud.add(hudBtn("Каркас", () -> { wireframe = !wireframe; repaint(); }));
+        hud.add(hudBtn("Тема", () -> {
+            CadTheme.darkMode = !CadTheme.darkMode;
+            hud.setBackground(CadTheme.bgPanel());
+            hud.setBorder(new LineBorder(CadTheme.border(), 1, true));
+            for (Component c : hud.getComponents()) {
+                c.setBackground(CadTheme.bgPanel());
+                c.setForeground(CadTheme.textMain());
+            }
+            Window w = SwingUtilities.getWindowAncestor(this);
+            if (w instanceof CosmoMainFrame) ((CosmoMainFrame) w).refreshTheme();
+        }));
         add(hud);
 
         addMouseListener(new MouseAdapter() {
@@ -226,7 +236,8 @@ class CosmoViewport extends JPanel {
     private JButton hudBtn(String text, Runnable r) {
         JButton b = new JButton(text);
         b.setFont(new Font("Tahoma", Font.PLAIN, 11));
-        b.setBackground(Color.WHITE);
+        b.setBackground(CadTheme.bgPanel());
+        b.setForeground(CadTheme.textMain());
         b.setFocusPainted(false);
         b.setBorder(new EmptyBorder(3, 7, 3, 7));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -248,11 +259,11 @@ class CosmoViewport extends JPanel {
         super.paintComponent(g0);
         Graphics2D g = (Graphics2D) g0;
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setPaint(new GradientPaint(0, 0, new Color(225, 234, 246), 0, getHeight(), Color.WHITE));
+        g.setPaint(new GradientPaint(0, 0, CadTheme.vpTop(), 0, getHeight(), CadTheme.vpBottom()));
         g.fillRect(0, 0, getWidth(), getHeight());
 
         for (int i = -100; i <= 100; i += 10) {
-            g.setColor(i % 50 == 0 ? new Color(175, 188, 206) : new Color(215, 222, 232));
+            g.setColor(i % 50 == 0 ? CadTheme.gridMajor() : CadTheme.gridMinor());
             double[] a1 = project(new Vec3(i, 0, -100)), a2 = project(new Vec3(i, 0, 100));
             g.drawLine((int) a1[0], (int) a1[1], (int) a2[0], (int) a2[1]);
             double[] b1 = project(new Vec3(-100, 0, i)), b2 = project(new Vec3(100, 0, i));
@@ -334,7 +345,7 @@ class SketchDialog extends JDialog {
                 int w = ((Number) spW.getValue()).intValue() * 2, d = ((Number) spD.getValue()).intValue() * 2;
                 String sh = (String) cbShape.getSelectedItem();
                 g.setStroke(new BasicStroke(2.2f));
-                g.setColor(cutMode ? new Color(210, 50, 50) : CadTheme.ACCENT);
+                g.setColor(cutMode ? new Color(210, 50, 50) : CadTheme.accent());
                 if ("Прямоугольник".equals(sh)) g.drawRect(cx - w / 2, cy - d / 2, w, d);
                 else if ("Окружность".equals(sh)) g.drawOval(cx - w / 2, cy - d / 2, w, d);
                 else {
@@ -358,7 +369,7 @@ class SketchDialog extends JDialog {
         right.add(new JLabel("Глубина Z (мм):")); right.add(spD);
         right.add(new JLabel(cutMode ? "Глубина выреза Y (мм):" : "Высота Y (мм):")); right.add(spH);
         JButton ok = new JButton(cutMode ? "Вырезать" : "Выдавить");
-        ok.setBackground(CadTheme.ACCENT); ok.setForeground(Color.WHITE);
+        ok.setBackground(CadTheme.accent()); ok.setForeground(Color.WHITE);
         ok.addActionListener(e -> {
             shape = (String) cbShape.getSelectedItem();
             widthMm = ((Number) spW.getValue()).doubleValue();
@@ -440,6 +451,12 @@ class CosmoMainFrame extends JFrame {
         setLayout(new BorderLayout());
 
         canvas = new CosmoViewport(objects, this::selectObj, this::deleteObj);
+        refreshTheme();
+        addQuickShape("Выдавливание", "Прямоугольник", false, 40, 15, 40);
+    }
+
+    void refreshTheme() {
+        getContentPane().removeAll();
         JPanel topArea = new JPanel(new BorderLayout());
         topArea.add(buildMenuBar(), BorderLayout.NORTH);
         topArea.add(buildRibbon(), BorderLayout.CENTER);
@@ -448,20 +465,24 @@ class CosmoMainFrame extends JFrame {
         JSplitPane leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildTreePanel(), buildParamsPanel());
         leftSplit.setDividerLocation(210);
         leftSplit.setPreferredSize(new Dimension(275, 0));
-        leftSplit.setBorder(new MatteBorder(0, 0, 0, 1, CadTheme.BORDER));
+        leftSplit.setBorder(new MatteBorder(0, 0, 0, 1, CadTheme.border()));
         add(leftSplit, BorderLayout.WEST);
 
         add(canvas, BorderLayout.CENTER);
         add(buildStatusBar(), BorderLayout.SOUTH);
 
-        addQuickShape("Выдавливание", "Прямоугольник", false, 40, 15, 40);
+        CadTheme.applyThemeToTree(this);
+        refreshTree();
+        selectObj(selected);
+        revalidate();
+        repaint();
     }
 
     private Image createLogo() {
         BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setColor(CadTheme.ACCENT); g.fillRoundRect(4, 4, 56, 56, 14, 14);
+        g.setColor(CadTheme.accent()); g.fillRoundRect(4, 4, 56, 56, 14, 14);
         g.setColor(Color.WHITE); g.setStroke(new BasicStroke(3.5f));
         g.drawPolygon(new int[]{32, 50, 32, 14}, new int[]{12, 22, 32, 22}, 4);
         g.drawPolygon(new int[]{14, 32, 32, 14}, new int[]{22, 32, 50, 40}, 4);
@@ -469,20 +490,20 @@ class CosmoMainFrame extends JFrame {
         g.dispose();
         return img;
     }
+
     private JMenuBar buildMenuBar() {
-        JMenuBar mb = new JMenuBar(); mb.setBackground(Color.WHITE); mb.setBorder(new MatteBorder(0, 0, 1, 0, CadTheme.BORDER));
-        JMenu mFile = new JMenu("Файл");
+        JMenuBar mb = new JMenuBar(); mb.setBackground(CadTheme.bgPanel()); mb.setBorder(new MatteBorder(0, 0, 1, 0, CadTheme.border()));
+        JMenu mFile = new JMenu("Файл"); mFile.setForeground(CadTheme.textMain());
         mFile.add(menuItem("Создать деталь", () -> { objects.clear(); shapeCounter = 1; refreshTree(); selected = null; canvas.repaint(); }));
         mFile.add(menuItem("Открыть проект (.scad)...", this::loadProject));
-        mFile.add(menuItem("Сохранить проект (.scad)...", this::saveProject));
+        mFile.add(menuItem("Сохранить как (.STL / .OBJ / .PLY / .SCAD)...", this::saveProject));
         mFile.addSeparator();
         mFile.add(menuItem("Подготовка к 3D-печати...", () -> PrintManager.openPrintDialog(this, objects)));
         mFile.add(menuItem("Создать чертёж по ГОСТ...", () -> new DrawingDialog(this, objects).setVisible(true)));
-        mFile.add(menuItem("Экспорт сетки в .STL...", this::exportSTL));
         mFile.addSeparator();
         mFile.add(menuItem("Выход", () -> System.exit(0)));
 
-        JMenu mOps = new JMenu("Операции");
+        JMenu mOps = new JMenu("Операции"); mOps.setForeground(CadTheme.textMain());
         mOps.add(menuItem("Эскиз -> Элемент выдавливания...", () -> openSketch(false)));
         mOps.add(menuItem("Эскиз -> Вырезать выдавливанием...", () -> openSketch(true)));
         mOps.add(menuItem("Оболочка (Полый корпус)...", this::createShell));
@@ -491,7 +512,8 @@ class CosmoMainFrame extends JFrame {
         mOps.add(menuItem("Настраиваемый массив...", this::createCustomArray));
         mOps.add(menuItem("Зеркальное отражение...", this::mirrorSelected));
 
-        JMenu mTools = new JMenu("Диагностика");
+        JMenu mTools = new JMenu("Вид и диагностика"); mTools.setForeground(CadTheme.textMain());
+        mTools.add(menuItem("Переключить тему (Светлая / Тёмная)", () -> { CadTheme.darkMode = !CadTheme.darkMode; refreshTheme(); }));
         mTools.add(menuItem("МЦХ модели (Объём и масса)...", this::showMassProps));
         mb.add(mFile); mb.add(mOps); mb.add(mTools);
         return mb;
@@ -501,10 +523,11 @@ class CosmoMainFrame extends JFrame {
 
     private JTabbedPane buildRibbon() {
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setBackground(CadTheme.BG_MAIN);
+        tabs.setBackground(CadTheme.bgMain());
+        tabs.setForeground(CadTheme.textMain());
         tabs.setFont(new Font("Tahoma", Font.PLAIN, 12));
 
-        JPanel pSolid = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5)); pSolid.setBackground(CadTheme.BG_PANEL);
+        JPanel pSolid = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5)); pSolid.setBackground(CadTheme.bgPanel());
         pSolid.add(CadTheme.modernRibbonBtn("Выдавить", "Из эскиза", 1, false, () -> openSketch(false)));
         pSolid.add(CadTheme.modernRibbonBtn("Вырезать", "Отверстие / паз", 2, true, () -> openSketch(true)));
         pSolid.add(CadTheme.modernRibbonBtn("Оболочка", "Полый корпус", 5, false, this::createShell));
@@ -515,24 +538,26 @@ class CosmoMainFrame extends JFrame {
         pSolid.add(CadTheme.modernRibbonBtn("Пирамида", "Примитив", 6, false, () -> addQuickShape("Пирамида", "Пирамида", false, 24, 30, 24)));
         pSolid.add(CadTheme.modernRibbonBtn("Удалить", "Элемент (Del)", 2, true, this::deleteObj));
 
-        JPanel pDraw = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5)); pDraw.setBackground(CadTheme.BG_PANEL);
+        JPanel pDraw = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5)); pDraw.setBackground(CadTheme.bgPanel());
         pDraw.add(CadTheme.modernRibbonBtn("Чертёж ГОСТ", "3 вида + рамка", 4, false, () -> new DrawingDialog(this, objects).setVisible(true)));
         pDraw.add(CadTheme.modernRibbonBtn("МЦХ модели", "Объём и вес", 4, false, this::showMassProps));
 
-        JPanel pFile = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5)); pFile.setBackground(CadTheme.BG_PANEL);
-        pFile.add(CadTheme.modernRibbonBtn("Сохранить", "Проект .scad", 1, false, this::saveProject));
+        JPanel pFile = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5)); pFile.setBackground(CadTheme.bgPanel());
+        pFile.add(CadTheme.modernRibbonBtn("Сохранить как", "STL / OBJ / PLY", 1, false, this::saveProject));
         pFile.add(CadTheme.modernRibbonBtn("Открыть", "Проект .scad", 3, false, this::loadProject));
         pFile.add(CadTheme.modernRibbonBtn("3D-Печать", "Выбор принтера", 4, false, () -> PrintManager.openPrintDialog(this, objects)));
-        pFile.add(CadTheme.modernRibbonBtn("Экспорт STL", "Сетка модели", 6, false, this::exportSTL));
+        pFile.add(CadTheme.modernRibbonBtn("Экспорт STL", "Быстрый STL", 6, false, this::exportSTL));
 
         tabs.addTab("Твердотельное моделирование", new JScrollPane(pSolid, JScrollPane.VERTICAL_SCROLLBAR_NEVER, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED));
         tabs.addTab("Чертёж и МЦХ", pDraw);
         tabs.addTab("Файл и 3D-печать", pFile);
         return tabs;
     }
+
     private JPanel buildTreePanel() {
-        JPanel p = new JPanel(new BorderLayout()); p.setBackground(Color.WHITE);
-        JLabel hdr = new JLabel("  Дерево построения"); hdr.setOpaque(true); hdr.setBackground(CadTheme.BG_HEADER);
+        JPanel p = new JPanel(new BorderLayout()); p.setBackground(CadTheme.bgPanel());
+        JLabel hdr = new JLabel("  Дерево построения"); hdr.setOpaque(true); hdr.setBackground(CadTheme.bgHeader());
+        hdr.setForeground(CadTheme.textMain());
         hdr.setPreferredSize(new Dimension(0, 24)); hdr.setFont(new Font("Tahoma", Font.BOLD, 11));
         p.add(hdr, BorderLayout.NORTH);
         rootNode = new DefaultMutableTreeNode("Деталь.m3d");
@@ -541,6 +566,7 @@ class CosmoMainFrame extends JFrame {
         rootNode.add(originNode);
         bodiesNode = new DefaultMutableTreeNode("Операции и тела"); rootNode.add(bodiesNode);
         tree = new JTree(rootNode); tree.setFont(new Font("Tahoma", Font.PLAIN, 12));
+        tree.setBackground(CadTheme.bgPanel()); tree.setForeground(CadTheme.textMain());
         tree.addTreeSelectionListener(e -> {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
             if (node != null && node.getParent() == bodiesNode) {
@@ -551,14 +577,14 @@ class CosmoMainFrame extends JFrame {
         p.add(new JScrollPane(tree), BorderLayout.CENTER);
         return p;
     }
-
     private JPanel buildParamsPanel() {
-        JPanel p = new JPanel(new BorderLayout()); p.setBackground(CadTheme.BG_MAIN);
-        JLabel hdr = new JLabel("  Параметры операции"); hdr.setOpaque(true); hdr.setBackground(CadTheme.BG_HEADER);
+        JPanel p = new JPanel(new BorderLayout()); p.setBackground(CadTheme.bgMain());
+        JLabel hdr = new JLabel("  Параметры операции"); hdr.setOpaque(true); hdr.setBackground(CadTheme.bgHeader());
+        hdr.setForeground(CadTheme.textMain());
         hdr.setPreferredSize(new Dimension(0, 24)); hdr.setFont(new Font("Tahoma", Font.BOLD, 11));
         p.add(hdr, BorderLayout.NORTH);
         JPanel form = new JPanel(); form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        form.setBackground(CadTheme.BG_MAIN); form.setBorder(new EmptyBorder(6, 10, 6, 10));
+        form.setBackground(CadTheme.bgMain()); form.setBorder(new EmptyBorder(6, 10, 6, 10));
 
         addGroup(form, "Размеры (мм)");
         spSX = addRow(form, "Ширина (X):", 1, 500, 40); spSY = addRow(form, "Высота (Y):", 1, 500, 15); spSZ = addRow(form, "Глубина (Z):", 1, 500, 40);
@@ -579,26 +605,29 @@ class CosmoMainFrame extends JFrame {
     }
 
     private JPanel buildStatusBar() {
-        JPanel sb = new JPanel(new BorderLayout()); sb.setBackground(CadTheme.BG_HEADER); sb.setBorder(new MatteBorder(1, 0, 0, 0, CadTheme.BORDER));
+        JPanel sb = new JPanel(new BorderLayout()); sb.setBackground(CadTheme.bgHeader()); sb.setBorder(new MatteBorder(1, 0, 0, 0, CadTheme.border()));
         statusLabel = new JLabel("  CosmoCAD 3D v3.0 | ЛКМ — выбор | Зажать мышь — вращать | Колёсико — масштаб");
+        statusLabel.setForeground(CadTheme.textMain());
         statusLabel.setFont(new Font("Tahoma", Font.PLAIN, 11)); statusLabel.setPreferredSize(new Dimension(0, 22));
         sb.add(statusLabel, BorderLayout.WEST);
         return sb;
     }
 
     private void addGroup(JPanel p, String title) {
-        JLabel l = new JLabel(title); l.setFont(new Font("Tahoma", Font.BOLD, 11)); l.setForeground(CadTheme.ACCENT);
+        JLabel l = new JLabel(title); l.setFont(new Font("Tahoma", Font.BOLD, 11)); l.setForeground(CadTheme.accent());
         l.setBorder(new EmptyBorder(5, 0, 2, 0)); l.setAlignmentX(Component.LEFT_ALIGNMENT); p.add(l);
     }
 
     private JSpinner addRow(JPanel p, String label, int min, int max, int val) {
-        JPanel row = new JPanel(new BorderLayout(4, 0)); row.setBackground(CadTheme.BG_MAIN);
+        JPanel row = new JPanel(new BorderLayout(4, 0)); row.setBackground(CadTheme.bgMain());
         row.setMaximumSize(new Dimension(250, 24)); row.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel l = new JLabel(label); l.setFont(new Font("Tahoma", Font.PLAIN, 11)); l.setPreferredSize(new Dimension(90, 22));
+        JLabel l = new JLabel(label); l.setFont(new Font("Tahoma", Font.PLAIN, 11)); l.setForeground(CadTheme.textMain());
+        l.setPreferredSize(new Dimension(90, 22));
         JSpinner sp = new JSpinner(new SpinnerNumberModel(val, min, max, 1)); sp.addChangeListener(e -> applyUIToObj());
         row.add(l, BorderLayout.WEST); row.add(sp, BorderLayout.CENTER); p.add(row); p.add(Box.createVerticalStrut(3));
         return sp;
     }
+
     private void openSketch(boolean cutMode) {
         SketchDialog dlg = new SketchDialog(this, cutMode); dlg.setVisible(true);
         if (!dlg.confirmed) return;
@@ -632,7 +661,6 @@ class CosmoMainFrame extends JFrame {
         top.color = selected.color;
         objects.add(top); refreshTree(); selectObj(top);
     }
-
     private void createCustomArray() {
         if (selected == null) return;
         JSpinner spCount = new JSpinner(new SpinnerNumberModel(6, 2, 24, 1));
@@ -661,6 +689,7 @@ class CosmoMainFrame extends JFrame {
         }
         refreshTree(); canvas.repaint();
     }
+
     private void mirrorSelected() {
         if (selected == null) return;
         CadObject m = new CadObject("Зеркало:" + (shapeCounter++), selected.opType, selected.sketchShape, selected.isCut);
@@ -680,6 +709,7 @@ class CosmoMainFrame extends JFrame {
     }
 
     private void refreshTree() {
+        if (bodiesNode == null) return;
         bodiesNode.removeAllChildren();
         for (CadObject o : objects) bodiesNode.add(new DefaultMutableTreeNode(o.name));
         ((DefaultTreeModel) tree.getModel()).reload();
