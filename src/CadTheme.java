@@ -7,6 +7,12 @@ import java.awt.image.BufferedImage;
 class CadTheme {
     static boolean darkMode = false;
 
+    static final Color BG_MAIN   = new Color(243, 245, 249);
+    static final Color BG_PANEL  = Color.WHITE;
+    static final Color BG_HEADER = new Color(230, 235, 243);
+    static final Color BORDER    = new Color(204, 211, 222);
+    static final Color ACCENT    = new Color(0, 114, 206);
+
     static Color bgMain()      { return darkMode ? new Color(34, 37, 42)   : new Color(243, 245, 249); }
     static Color bgPanel()     { return darkMode ? new Color(43, 47, 54)   : Color.WHITE; }
     static Color bgHeader()    { return darkMode ? new Color(52, 57, 66)   : new Color(230, 235, 243); }
