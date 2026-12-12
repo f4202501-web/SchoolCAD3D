@@ -1,5 +1,6 @@
 import javax.swing.*;
 import javax.swing.border.*;
+import javax.swing.tree.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
@@ -16,11 +17,11 @@ class CadTheme {
     static Color bgMain()      { return darkMode ? new Color(34, 37, 42)   : new Color(243, 245, 249); }
     static Color bgPanel()     { return darkMode ? new Color(43, 47, 54)   : Color.WHITE; }
     static Color bgHeader()    { return darkMode ? new Color(52, 57, 66)   : new Color(230, 235, 243); }
-    static Color border()      { return darkMode ? new Color(68, 74, 85)   : new Color(204, 211, 222); }
-    static Color textMain()    { return darkMode ? new Color(230, 234, 240): new Color(30, 35, 45); }
+    static Color border()      { return darkMode ? new Color(72, 79, 92)   : new Color(204, 211, 222); }
+    static Color textMain()    { return darkMode ? new Color(235, 238, 245): new Color(30, 35, 45); }
     static Color accent()      { return darkMode ? new Color(56, 152, 236) : new Color(0, 114, 206); }
-    static Color accentHover() { return darkMode ? new Color(54, 68, 86)   : new Color(232, 242, 254); }
-    static Color dangerHover() { return darkMode ? new Color(82, 46, 48)   : new Color(254, 235, 235); }
+    static Color accentHover() { return darkMode ? new Color(58, 72, 92)   : new Color(232, 242, 254); }
+    static Color dangerHover() { return darkMode ? new Color(88, 48, 50)   : new Color(254, 235, 235); }
     static Color vpTop()       { return darkMode ? new Color(36, 41, 48)   : new Color(225, 234, 246); }
     static Color vpBottom()    { return darkMode ? new Color(24, 27, 32)   : Color.WHITE; }
     static Color gridMajor()   { return darkMode ? new Color(75, 82, 94)   : new Color(175, 188, 206); }
@@ -28,17 +29,39 @@ class CadTheme {
 
     static void applySystemLook() {
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ignored) {}
         UIManager.put("SplitPane.dividerSize", 5);
+        updateDefaults();
+    }
+
+    static void updateDefaults() {
+        UIManager.put("MenuBar.background", bgHeader());
+        UIManager.put("MenuBar.foreground", textMain());
+        UIManager.put("Menu.background", bgHeader());
+        UIManager.put("Menu.foreground", textMain());
+        UIManager.put("MenuItem.background", bgPanel());
+        UIManager.put("MenuItem.foreground", textMain());
+        UIManager.put("PopupMenu.background", bgPanel());
+        UIManager.put("PopupMenu.border", new LineBorder(border()));
+        UIManager.put("TabbedPane.background", bgMain());
+        UIManager.put("TabbedPane.foreground", textMain());
+        UIManager.put("TabbedPane.selected", bgPanel());
+        UIManager.put("TabbedPane.contentAreaColor", bgPanel());
+        UIManager.put("TextField.background", bgPanel());
+        UIManager.put("TextField.foreground", textMain());
+        UIManager.put("TextField.caretForeground", textMain());
     }
 
     static JButton modernRibbonBtn(String title, String sub, int iconId, boolean danger, Runnable action) {
-        String subHex = darkMode ? "#a0a8b4" : "#5a6577";
-        JButton b = new JButton("<html><center><b>" + title + "</b><br><font size='2' color='" + subHex + "'>" + sub + "</font></center></html>", icon(iconId));
+        String titleHex = darkMode ? "#ebedf2" : "#1e232d";
+        String subHex = darkMode ? "#9aa3b2" : "#5a6577";
+        JButton b = new JButton("<html><center><font color='" + titleHex + "'><b>" + title + "</b></font><br><font size='2' color='" + subHex + "'>" + sub + "</font></center></html>", icon(iconId));
         b.setVerticalTextPosition(SwingConstants.BOTTOM);
         b.setHorizontalTextPosition(SwingConstants.CENTER);
         b.setPreferredSize(new Dimension(108, 60));
+        b.setOpaque(true);
+        b.setContentAreaFilled(true);
         b.setBackground(bgPanel());
         b.setForeground(textMain());
         b.setFocusPainted(false);
@@ -62,7 +85,15 @@ class CadTheme {
     }
 
     static void applyThemeToTree(Component c) {
-        if (c instanceof JPanel || c instanceof JScrollPane || c instanceof JViewport || c instanceof JTabbedPane || c instanceof JMenuBar) {
+        updateDefaults();
+        if (c instanceof JMenuBar) {
+            c.setBackground(bgHeader());
+            c.setForeground(textMain());
+        } else if (c instanceof JMenu) {
+            ((JMenu) c).setOpaque(true);
+            c.setBackground(bgHeader());
+            c.setForeground(textMain());
+        } else if (c instanceof JPanel || c instanceof JScrollPane || c instanceof JViewport || c instanceof JTabbedPane) {
             c.setBackground(bgPanel());
             c.setForeground(textMain());
         } else if (c instanceof JLabel) {
@@ -70,11 +101,28 @@ class CadTheme {
             if (l.isOpaque()) l.setBackground(bgHeader());
             l.setForeground(textMain());
         } else if (c instanceof JTree) {
-            c.setBackground(bgPanel());
-            c.setForeground(textMain());
+            JTree tree = (JTree) c;
+            tree.setBackground(bgPanel());
+            tree.setForeground(textMain());
+            DefaultTreeCellRenderer r = new DefaultTreeCellRenderer();
+            r.setBackgroundNonSelectionColor(bgPanel());
+            r.setTextNonSelectionColor(textMain());
+            r.setBackgroundSelectionColor(accent());
+            r.setTextSelectionColor(Color.WHITE);
+            tree.setCellRenderer(r);
+        } else if (c instanceof JSpinner) {
+            JComponent editor = ((JSpinner) c).getEditor();
+            if (editor instanceof JSpinner.DefaultEditor) {
+                JTextField tf = ((JSpinner.DefaultEditor) editor).getTextField();
+                tf.setBackground(bgPanel());
+                tf.setForeground(textMain());
+                tf.setCaretColor(textMain());
+            }
         } else if (c instanceof JButton && !(c.getParent() instanceof JPanel && ((JPanel) c.getParent()).getLayout() instanceof FlowLayout)) {
-            c.setBackground(bgHeader());
-            c.setForeground(textMain());
+            JButton btn = (JButton) c;
+            btn.setOpaque(true);
+            btn.setBackground(bgHeader());
+            btn.setForeground(textMain());
         }
         if (c instanceof Container) {
             for (Component child : ((Container) c).getComponents()) {
