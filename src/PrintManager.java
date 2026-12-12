@@ -76,11 +76,12 @@ class PrintManager {
             List<String> found = new ArrayList<>();
             try {
                 Process p = new ProcessBuilder("cmd.exe", "/c", "wmic path Win32_PnPEntity where \"Name like '%(COM%'\" get Name").start();
-                String out = new String(p.getInputStream().readAllBytes(), "CP866");
-                for (String line : out.split("\\R")) {
-                    String s = line.trim();
+                Scanner sc = new Scanner(p.getInputStream(), "CP866");
+                while (sc.hasNextLine()) {
+                    String s = sc.nextLine().trim();
                     if (!s.isEmpty() && !s.equalsIgnoreCase("Name")) found.add("[Автообнаружен USB] " + s);
                 }
+                sc.close();
             } catch (Exception ignored) {}
 
             for (PrintService ps : PrintServiceLookup.lookupPrintServices(null, null)) {
@@ -178,7 +179,7 @@ class PrintManager {
         btnStl.setBackground(new Color(0, 120, 215)); btnStl.setForeground(Color.WHITE);
         btnStl.addActionListener(e -> { dlg.dispose(); exportStl(parent, objects); });
         JButton btnClose = new JButton("Закрыть");
-        btnClose.addActionListener(e -> dlg.dispose());
+        btnClose.addActionListener(e -> dispose());
         bottom.add(btnClose); bottom.add(btnStl);
 
         dlg.add(top, BorderLayout.NORTH);
