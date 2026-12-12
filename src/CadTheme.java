@@ -1,5 +1,6 @@
 import javax.swing.*;
 import javax.swing.border.*;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import javax.swing.tree.*;
 import java.awt.*;
 import java.awt.event.*;
@@ -34,7 +35,6 @@ class CadTheme {
         } catch (Exception ignored) {}
         UIManager.put("SplitPane.dividerSize", 5);
         UIManager.put("Button.gradient", Arrays.asList(0f, 0f, bgHeader(), bgHeader(), bgHeader()));
-        UIManager.put("TabbedPane.tabAreaBackground", bgMain());
         updateDefaults();
     }
 
@@ -47,11 +47,6 @@ class CadTheme {
         UIManager.put("MenuItem.foreground", textMain());
         UIManager.put("PopupMenu.background", bgPanel());
         UIManager.put("PopupMenu.border", new LineBorder(border()));
-        UIManager.put("TabbedPane.background", bgHeader());
-        UIManager.put("TabbedPane.foreground", textMain());
-        UIManager.put("TabbedPane.selected", bgPanel());
-        UIManager.put("TabbedPane.contentAreaColor", bgPanel());
-        UIManager.put("TabbedPane.focus", accent());
         UIManager.put("Button.background", bgHeader());
         UIManager.put("Button.foreground", textMain());
         UIManager.put("Button.select", accentHover());
@@ -90,7 +85,6 @@ class CadTheme {
         b.addActionListener(e -> action.run());
         return b;
     }
-
     static void applyThemeToTree(Component c) {
         updateDefaults();
         if (c instanceof JMenuBar) {
@@ -103,8 +97,30 @@ class CadTheme {
         } else if (c instanceof JTabbedPane) {
             JTabbedPane tp = (JTabbedPane) c;
             tp.setOpaque(true);
-            tp.setBackground(bgHeader());
+            tp.setBackground(bgMain());
             tp.setForeground(textMain());
+            tp.setUI(new BasicTabbedPaneUI() {
+                @Override
+                protected void installDefaults() {
+                    super.installDefaults();
+                    highlight = border();
+                    lightHighlight = border();
+                    shadow = border();
+                    darkShadow = border();
+                    focus = accent();
+                }
+                @Override
+                protected void paintTabBackground(Graphics g, int tabPlacement, int tabIndex, int x, int y, int w, int h, boolean isSelected) {
+                    g.setColor(isSelected ? bgPanel() : bgHeader());
+                    g.fillRect(x, y, w, h);
+                }
+                @Override
+                protected void paintContentBorder(Graphics g, int tabPlacement, int selectedIndex) {
+                    g.setColor(border());
+                    int top = calculateTabAreaHeight(tabPlacement, runCount, maxTabHeight);
+                    g.drawLine(0, top, tp.getWidth(), top);
+                }
+            });
             for (int i = 0; i < tp.getTabCount(); i++) {
                 tp.setBackgroundAt(i, bgHeader());
                 tp.setForegroundAt(i, textMain());
@@ -193,4 +209,3 @@ class CadTheme {
         return new ImageIcon(img);
     }
 }
-
