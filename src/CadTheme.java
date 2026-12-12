@@ -32,6 +32,8 @@ class CadTheme {
             UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ignored) {}
         UIManager.put("SplitPane.dividerSize", 5);
+        UIManager.put("Button.gradient", Arrays.asList(0f, 0f, bgHeader(), bgHeader(), bgHeader()));
+        UIManager.put("TabbedPane.tabAreaBackground", bgMain());
         updateDefaults();
     }
 
@@ -44,10 +46,14 @@ class CadTheme {
         UIManager.put("MenuItem.foreground", textMain());
         UIManager.put("PopupMenu.background", bgPanel());
         UIManager.put("PopupMenu.border", new LineBorder(border()));
-        UIManager.put("TabbedPane.background", bgMain());
+        UIManager.put("TabbedPane.background", bgHeader());
         UIManager.put("TabbedPane.foreground", textMain());
         UIManager.put("TabbedPane.selected", bgPanel());
         UIManager.put("TabbedPane.contentAreaColor", bgPanel());
+        UIManager.put("TabbedPane.focus", accent());
+        UIManager.put("Button.background", bgHeader());
+        UIManager.put("Button.foreground", textMain());
+        UIManager.put("Button.select", accentHover());
         UIManager.put("TextField.background", bgPanel());
         UIManager.put("TextField.foreground", textMain());
         UIManager.put("TextField.caretForeground", textMain());
@@ -93,7 +99,16 @@ class CadTheme {
             ((JMenu) c).setOpaque(true);
             c.setBackground(bgHeader());
             c.setForeground(textMain());
-        } else if (c instanceof JPanel || c instanceof JScrollPane || c instanceof JViewport || c instanceof JTabbedPane) {
+        } else if (c instanceof JTabbedPane) {
+            JTabbedPane tp = (JTabbedPane) c;
+            tp.setOpaque(true);
+            tp.setBackground(bgHeader());
+            tp.setForeground(textMain());
+            for (int i = 0; i < tp.getTabCount(); i++) {
+                tp.setBackgroundAt(i, bgHeader());
+                tp.setForegroundAt(i, textMain());
+            }
+        } else if (c instanceof JPanel || c instanceof JScrollPane || c instanceof JViewport) {
             c.setBackground(bgPanel());
             c.setForeground(textMain());
         } else if (c instanceof JLabel) {
@@ -118,11 +133,16 @@ class CadTheme {
                 tf.setForeground(textMain());
                 tf.setCaretColor(textMain());
             }
-        } else if (c instanceof JButton && !(c.getParent() instanceof JPanel && ((JPanel) c.getParent()).getLayout() instanceof FlowLayout)) {
+        } else if (c instanceof JButton) {
             JButton btn = (JButton) c;
-            btn.setOpaque(true);
-            btn.setBackground(bgHeader());
-            btn.setForeground(textMain());
+            if (btn.getPreferredSize().height != 60) {
+                btn.setOpaque(true);
+                btn.setContentAreaFilled(true);
+                btn.setBackground(bgHeader());
+                btn.setForeground(textMain());
+                btn.setFocusPainted(false);
+                btn.setBorder(new CompoundBorder(new LineBorder(border(), 1, true), new EmptyBorder(3, 8, 3, 8)));
+            }
         }
         if (c instanceof Container) {
             for (Component child : ((Container) c).getComponents()) {
@@ -172,3 +192,4 @@ class CadTheme {
         return new ImageIcon(img);
     }
 }
+
