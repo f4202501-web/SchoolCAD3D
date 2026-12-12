@@ -179,7 +179,7 @@ class PrintManager {
         btnStl.setBackground(new Color(0, 120, 215)); btnStl.setForeground(Color.WHITE);
         btnStl.addActionListener(e -> { dlg.dispose(); exportStl(parent, objects); });
         JButton btnClose = new JButton("Закрыть");
-        btnClose.addActionListener(e -> dispose());
+        btnClose.addActionListener(e -> dlg.dispose());
         bottom.add(btnClose); bottom.add(btnStl);
 
         dlg.add(top, BorderLayout.NORTH);
